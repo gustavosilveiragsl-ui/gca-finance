@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.5-2026-11-29';
+const VERSAO = 'v1.6-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -67,7 +67,7 @@ const ICONES_CAT = ['cart','food','car','home','heart','ticket','repeat','store'
 /* ================================================================ estado */
 let D = null;            // dados do banco
 let U = {                // estado de tela
-  tela:'inicio', mes:null, aba:'tudo', f:{ q:'', tipo:'todos', conta:'', pessoa:'' },
+  tela:'inicio', mes:null, aba:'tudo', f:{ q:'', tipo:'todos', contas:[], quem:'todos' },
   rel:{ periodo:'3m', por:'cat', cat:'ALL', quem:'meus', de:null, ate:null },
 };
 let L = null;            // formulário aberto
@@ -336,16 +336,22 @@ function linhaLembrete(l) {
 /* ---------------------------------------------------------------- extrato */
 VIEWS.extrato = () => {
   const contasUsadas = [...new Set(D.tx.filter(t => t.mes === U.mes).map(t => t.conta_id))].filter(Boolean);
-  const pessoasUsadas = [...new Set(D.tx.filter(t => t.mes === U.mes && t.tipo === 'saida').map(t => t.pessoa_id))].filter(id => id && !pessoa(id).eu);
+  const pessoasUsadas = [...new Set(D.tx.filter(t => t.mes === U.mes).flatMap(t => [t.pessoa_id, t.de_pessoa_id]))].filter(id => id && !pessoa(id).eu);
   const fl = U.f;
+  fl.contas.filter(id => !contasUsadas.includes(id)).forEach(id => contasUsadas.push(id));
+  if (fl.quem.length > 10 && !pessoasUsadas.includes(fl.quem)) pessoasUsadas.push(fl.quem);
+  const cred = ativos(D.contas).filter(c => c.tipo === 'credito').map(c => c.id);
+  const chip = (on, a, v, txt) => `<button type="button" class="chip ${on ? 'on' : ''}" data-a="${a}" data-v="${v}">${txt}</button>`;
   return `
   <div class="cab"><div><h1>Extrato</h1><p>Tudo o que entrou e saiu</p></div></div>
   ${mesbar()}
   <label class="busca">${ic('search','sm')}<input id="q" type="search" placeholder="Buscar descrição ou valor" value="${esc(fl.q)}" aria-label="Buscar"></label>
-  <div class="chips rola">${[['todos','Todos'],['gastos','Gastos'],['receitas','Receitas'],['pendentes','A pagar'],['outros','De outras pessoas'],['emprestimos','Empréstimos']]
+  <div class="chips rola">${[['todos','Todos'],['gastos','Gastos'],['receitas','Receitas'],['pendentes','A pagar'],['emprestimos','Empréstimos']]
     .map(([v, n]) => `<button type="button" class="chip ${fl.tipo === v ? 'on' : ''}" data-a="filtro" data-v="${v}">${n}</button>`).join('')}</div>
-  <div class="chips rola" style="margin-top:8px">${contasUsadas.map(id => `<button type="button" class="chip ${fl.conta === id ? 'on' : ''}" data-a="filtroConta" data-v="${id}">${selo(conta(id))}${esc(conta(id).nome)}</button>`).join('')}
-    ${pessoasUsadas.map(id => `<button type="button" class="chip ${fl.pessoa === id ? 'on' : ''}" data-a="filtroPessoa" data-v="${id}">${ic('user')}${esc(pessoa(id).nome)}</button>`).join('')}</div>
+  <div class="filtro-rot">Cartões e contas${fl.contas.length ? ` <small>· ${fl.contas.length} ${fl.contas.length === 1 ? 'escolhido' : 'escolhidos'}</small>` : ''}</div>
+  <div class="chips rola">${chip(!fl.contas.length, 'filtroConta', '', 'Todos')}${cred.length > 1 && D.contas.some(c => c.tipo !== 'credito') ? chip(fl.contas.length === cred.length && cred.every(id => fl.contas.includes(id)), 'filtroConta', '*cred', 'Só cartões') : ''}${contasUsadas.map(id => chip(fl.contas.includes(id), 'filtroConta', id, selo(conta(id)) + esc(conta(id).nome))).join('')}</div>
+  <div class="filtro-rot">De quem</div>
+  <div class="chips rola">${chip(fl.quem === 'todos', 'filtroQuem', 'todos', 'Todos')}${chip(fl.quem === 'meus', 'filtroQuem', 'meus', 'Só minhas')}${chip(fl.quem === 'outros', 'filtroQuem', 'outros', 'Dos outros')}${pessoasUsadas.map(id => chip(fl.quem === id, 'filtroQuem', id, ic('user') + esc(pessoa(id).nome))).join('')}</div>
   <div id="resumoLista" class="dica-campo" style="margin-top:10px"></div>
   <div id="lista"></div>`;
 };
@@ -357,8 +363,12 @@ function filtrarLista() {
   if (f === 'pendentes') l = l.filter(t => t.status === 'PENDENTE');
   if (f === 'outros') l = l.filter(t => t.tipo === 'saida' && !ehMeu(t));
   if (f === 'emprestimos') l = l.filter(t => t.emprestimo);
-  if (U.f.conta) l = l.filter(t => t.conta_id === U.f.conta);
-  if (U.f.pessoa) l = l.filter(t => t.pessoa_id === U.f.pessoa || t.de_pessoa_id === U.f.pessoa);
+  if (U.f.contas.length) l = l.filter(t => U.f.contas.includes(t.conta_id));
+  // "minhas": gastos meus (sem empréstimo) e receitas que não vieram de outra pessoa
+  const minha = t => t.tipo === 'saida' ? ehMeu(t) && !t.emprestimo : !t.de_pessoa_id;
+  if (U.f.quem === 'meus') l = l.filter(minha);
+  else if (U.f.quem === 'outros') l = l.filter(t => !minha(t));
+  else if (U.f.quem !== 'todos') l = l.filter(t => t.pessoa_id === U.f.quem || t.de_pessoa_id === U.f.quem);
   if (q) l = l.filter(t => (t.descricao + ' ' + (t.bruto || '') + ' ' + categoria(t.categoria_id).nome + ' ' + t.valor.toFixed(2).replace('.', ',')).toLowerCase().includes(q));
   return l.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
 }
@@ -1183,8 +1193,8 @@ const A = {
   confirmarOk: () => { const f = CONFIRMA; CONFIRMA = null; if (f) f(); },
   mes: v => { U.mes = mkAdd(U.mes, +v); render(); },
   filtro: v => { U.f.tipo = v; render(); },
-  filtroConta: v => { U.f.conta = U.f.conta === v ? '' : v; render(); },
-  filtroPessoa: v => { U.f.pessoa = U.f.pessoa === v ? '' : v; render(); },
+  filtroConta: v => { const c = U.f.contas; if (!v) U.f.contas = []; else if (v === '*cred') U.f.contas = ativos(D.contas).filter(x => x.tipo === 'credito').map(x => x.id); else if (c.includes(v)) c.splice(c.indexOf(v), 1); else c.push(v); render(); },
+  filtroQuem: v => { U.f.quem = U.f.quem === v && v !== 'todos' ? 'todos' : v; render(); },
   calc: () => folhaCalc(),
   fecharMes: () => { const ab = mesAberto(), prox = mkAdd(ab, 1), s = stats(ab);
     confirmar(`Fechar ${mesNome(ab)}?`, `Despesas ${BRL(s.meus + s.terc)} · receitas ${BRL(s.recPropria + s.recTerc)}. Depois de fechar, o que você lançar entra em <b>${mesNome(prox)}</b>. Dá para reabrir depois.`, `Fechar ${mesNome(ab)}`,
@@ -1269,7 +1279,7 @@ const A = {
       const n = await alterar('gf_metas', v, { guardado:g, concluida_em:g >= m.alvo ? new Date().toISOString() : null }); numerar([n], ['alvo','guardado','mensal']); trocarNaLista(D.metas, [n]);
       fecharFolha(); render(); toast(g >= m.alvo ? 'Meta alcançada! Parabéns.' : `Guardado. Faltam ${BRL(m.alvo - g)}.`); }); },
   excluirMeta: v => confirmar('Excluir meta?', 'Não tem como desfazer.', 'Excluir', () => tentar(async () => { await apagar('gf_metas', [v]); D.metas = D.metas.filter(x => x.id !== v); fecharFolha(); render(); toast('Meta excluída.'); }), true),
-  verConta: v => { U.f = { q:'', tipo:'todos', conta:v, pessoa:'' }; ir('extrato'); },
+  verConta: v => { U.f = { q:'', tipo:'todos', contas:[v], quem:'todos' }; ir('extrato'); },
   editarConta: v => folhaConta2(v || null),
   kTipo: v => { L.tipo = v; pintarConta2(); },
   kBanco: v => { const b = BANCOS.find(x => x[0] === v); if (!b) return; L.sigla = b[1]; L.cor = b[2]; L.logo = ''; if (!L.nome.trim()) L.nome = b[0]; pintarConta2(); },

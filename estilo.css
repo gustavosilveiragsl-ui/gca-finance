@@ -245,3 +245,7 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left}
 .cv-num{font-size:18px;letter-spacing:.12em;font-variant-numeric:tabular-nums;opacity:.92}
 .cv-rod{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;opacity:.85}
 label.btn{cursor:pointer}
+
+/* rótulos dos filtros do extrato (29/11) */
+.filtro-rot{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px}
+.filtro-rot small{text-transform:none;letter-spacing:0;font-weight:600}
