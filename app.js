@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.2-2026-11-29';
+const VERSAO = 'v1.3-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -48,6 +48,20 @@ function nDiaUtil(k, n, sabado) {
 function ultimoDiaUtil(k) { const d = new Date(+k.slice(0,4), +k.slice(5,7), 0, 12);
   while (d.getDay() === 0 || d.getDay() === 6 || ehFeriado(isoDe(d))) d.setDate(d.getDate() - 1); return isoDe(d); }
 
+const BANCOS = [
+  ['Nubank','Nu','#820AD1'],['Santander','S','#EC0000'],['Itaú','itaú','#EC7000'],['Bradesco','B','#CC092F'],['Banco do Brasil','BB','#FCF800'],
+  ['Caixa','CX','#005CA9'],['Inter','inter','#FF7A00'],['C6 Bank','C6','#1F1F1F'],['PicPay','Pp','#11C76F'],['Mercado Pago','MP','#00B1EA'],
+  ['Neon','neon','#00D7F2'],['BTG','BTG','#0D2A5A'],['XP','XP','#111111'],['Sicredi','Si','#3FA110'],['Sicoob','Sc','#003641'],
+  ['PagBank','PB','#1BB99A'],['Will Bank','will','#FFD900'],['Banco Pan','pan','#0089D1'],['Original','O','#00A857'],['Next','next','#00FF5F'] ];
+function textoSobre(cor) { const h = (cor || '#000').replace('#', ''); if (h.length < 6) return '#ffffff';
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#121420' : '#ffffff'; }
+function selo(c, tam) {
+  const t = tam || 18, st = `width:${t}px;height:${t}px;border-radius:${Math.round(t * 0.28)}px;flex:none;display:inline-grid;place-items:center;overflow:hidden`;
+  if (c && c.logo) return `<span style="${st};background:#fff"><img src="${c.logo}" alt="" style="width:100%;height:100%;object-fit:cover"></span>`;
+  if (c && c.sigla && c.cor) return `<span style="${st};background:${c.cor};color:${textoSobre(c.cor)};font-weight:700;font-size:${Math.max(7, Math.round(t * (c.sigla.length > 3 ? 0.3 : c.sigla.length > 2 ? 0.36 : 0.44)))}px;letter-spacing:-.02em;line-height:1">${esc(c.sigla)}</span>`;
+  return t > 20 ? `<span class="ic" style="width:${t}px;height:${t}px">${ic(iconeConta(c || {}))}</span>` : ic(iconeConta(c || {}));
+}
 const ICONES_CAT = ['cart','food','car','home','heart','ticket','repeat','store','plane','bag','users','zap','wallet','coins','target','phone','card'];
 
 /* ================================================================ estado */
@@ -328,7 +342,7 @@ VIEWS.extrato = () => {
   <label class="busca">${ic('search','sm')}<input id="q" type="search" placeholder="Buscar descrição ou valor" value="${esc(fl.q)}" aria-label="Buscar"></label>
   <div class="chips rola">${[['todos','Todos'],['gastos','Gastos'],['receitas','Receitas'],['pendentes','A pagar'],['outros','De outras pessoas'],['emprestimos','Empréstimos']]
     .map(([v, n]) => `<button type="button" class="chip ${fl.tipo === v ? 'on' : ''}" data-a="filtro" data-v="${v}">${n}</button>`).join('')}</div>
-  <div class="chips rola" style="margin-top:8px">${contasUsadas.map(id => `<button type="button" class="chip ${fl.conta === id ? 'on' : ''}" data-a="filtroConta" data-v="${id}">${ic(iconeConta(conta(id)))}${esc(conta(id).nome)}</button>`).join('')}
+  <div class="chips rola" style="margin-top:8px">${contasUsadas.map(id => `<button type="button" class="chip ${fl.conta === id ? 'on' : ''}" data-a="filtroConta" data-v="${id}">${selo(conta(id))}${esc(conta(id).nome)}</button>`).join('')}
     ${pessoasUsadas.map(id => `<button type="button" class="chip ${fl.pessoa === id ? 'on' : ''}" data-a="filtroPessoa" data-v="${id}">${ic('user')}${esc(pessoa(id).nome)}</button>`).join('')}</div>
   <div id="resumoLista" class="dica-campo" style="margin-top:10px"></div>
   <div id="lista"></div>`;
@@ -380,7 +394,7 @@ function chaveRel(t) {
   const p = U.rel.por;
   if (p === 'cat') { const c = categoria(t.categoria_id); return { k:'c' + t.categoria_id, n:c.nome, i:c.icone || 'bag' }; }
   if (p === 'pessoa') return { k:'p' + t.pessoa_id, n:nomePessoa(t.pessoa_id), i:'user' };
-  if (p === 'conta') { const c = conta(t.conta_id); return { k:'k' + t.conta_id, n:c.nome, i:iconeConta(c) }; }
+  if (p === 'conta') { const c = conta(t.conta_id); return { k:'k' + t.conta_id, n:c.nome, i:iconeConta(c), c }; }
   const n = lojaDe(t); return { k:'l' + n.toLowerCase(), n, i:'store' };
 }
 VIEWS.relatorios = () => {
@@ -413,7 +427,7 @@ VIEWS.relatorios = () => {
   </section>
   <div style="margin-top:6px">${tog(U.rel.quem === 'todos', 'relQuem', '', 'Incluir gastos de outras pessoas', 'O que quem te reembolsa comprou nos seus cartões')}</div>
   <div class="sec"><div class="sec-t"><h2>${{ cat:'Por categoria', loja:'Por descrição', pessoa:'Por pessoa', conta:'Por cartão e conta' }[U.rel.por]}</h2><span class="muted" style="font-size:13px">${lista.length} no total</span></div>
-    <div class="grupo">${lista.length ? lista.map(g => `<button type="button" class="cel" data-a="grupoRel" data-v="${esc(g.k)}"><span class="ic">${ic(g.i)}</span>
+    <div class="grupo">${lista.length ? lista.map(g => `<button type="button" class="cel" data-a="grupoRel" data-v="${esc(g.k)}">${g.c && (g.c.logo || g.c.sigla) ? selo(g.c, 38) : `<span class="ic">${ic(g.i)}</span>`}
       <span class="meio rank"><span class="t">${esc(g.n)}</span><small>${g.qtd} ${g.qtd === 1 ? 'compra' : 'compras'} · média ${BRL(g.total / g.qtd)}</small>
         <span class="bt"><i style="width:${(g.total / maxG * 100).toFixed(1)}%"></i></span></span>
       <span class="fim"><span class="valor">${BRL(g.total)}</span><small class="muted" style="font-size:12px">${total ? Math.round(g.total / total * 100) : 0}%</small></span></button>`).join('')
@@ -516,8 +530,12 @@ VIEWS.contas = () => {
   ${cs.map(c => { const l = D.tx.filter(t => t.tipo === 'saida' && t.conta_id === c.id && t.mes === k), tot = soma(l);
     const porP = {}; l.forEach(t => { const n = nomePessoa(t.pessoa_id); porP[n] = (porP[n] || 0) + t.valor; });
     const dono = c.dono_pessoa_id && !pessoa(c.dono_pessoa_id).eu ? pessoa(c.dono_pessoa_id).nome : null;
-    return `<article class="meta-card">
-      <div class="meta-top"><div style="display:flex;gap:12px;align-items:center"><span class="ic">${ic(iconeConta(c))}</span><div><b>${esc(c.nome)}</b>
+    const cartao = c.tipo === 'credito' ? `<div class="cartao-vis" style="background:linear-gradient(135deg, ${c.cor || '#2a2f45'}, ${c.cor ? c.cor + 'cc' : '#151824'});color:${textoSobre(c.cor || '#2a2f45')}">
+        <div class="cv-top">${selo(c, 34)}<span>${esc(c.nome)}</span></div>
+        <div class="cv-num">•••• ${esc(c.final || '····')}</div>
+        <div class="cv-rod"><span>${c.fecha ? 'Fecha dia ' + c.fecha : ''}</span><span>${c.vence ? 'Vence dia ' + c.vence : ''}</span></div></div>` : '';
+    return `<article class="meta-card">${cartao}
+      <div class="meta-top"><div style="display:flex;gap:12px;align-items:center">${c.tipo === 'credito' ? '' : selo(c, 38)}<div><b>${esc(c.nome)}</b>
         <div class="dica-campo">${c.tipo === 'credito' ? (c.fecha ? `Fecha dia ${c.fecha}` : 'Crédito') + (c.vence ? ` · vence dia ${c.vence}` : '') : { conta:'Conta', pix:'Pix', dinheiro:'Dinheiro' }[c.tipo]}${dono ? ' · gastos de ' + esc(dono) : ''}</div></div></div>
         <div class="fim"><span class="valor" style="font-size:18px">${BRL(tot)}</span><small class="muted" style="font-size:12px">${l.length} ${l.length === 1 ? 'lançamento' : 'lançamentos'} · ${totalMes ? Math.round(tot / totalMes * 100) : 0}%</small></div></div>
       ${Object.keys(porP).length > 1 ? `<div class="dica-campo">${Object.entries(porP).sort((a, b) => b[1] - a[1]).map(([n, v]) => `${esc(n)} ${BRL(v)}`).join(' · ')}</div>` : ''}
@@ -659,7 +677,7 @@ function campoMes() {
 }
 function pintarLancar() {
   const t = L.tipo;
-  const chipsContas = (sel, a, filtro) => `<div class="chips">${ativos(D.contas).filter(c => !filtro || filtro(c)).map(c => `<button type="button" class="chip ${sel === c.id ? 'on' : ''}" data-a="${a}" data-v="${c.id}">${ic(iconeConta(c))}${esc(c.nome)}</button>`).join('')}</div>`;
+  const chipsContas = (sel, a, filtro) => `<div class="chips">${ativos(D.contas).filter(c => !filtro || filtro(c)).map(c => `<button type="button" class="chip ${sel === c.id ? 'on' : ''}" data-a="${a}" data-v="${c.id}">${selo(c)}${esc(c.nome)}</button>`).join('')}</div>`;
   const chipsPessoas = (sel, a, semEu) => `<div class="chips">${D.pessoas.filter(p => p.ativo !== false && (!semEu || !p.eu)).map(p => `<button type="button" class="chip ${sel === p.id ? 'on' : ''}" data-a="${a}" data-v="${p.id}">${esc(p.eu ? 'Você' : p.nome)}</button>`).join('')}</div>`;
   const campoValor = rot => `<div class="fld"><label for="lValor">${rot}</label><input id="lValor" class="txt valor-in" inputmode="decimal" placeholder="0,00" autocomplete="off" data-l="valor" value="${esc(L.valor)}"></div>`;
   const campoData = (rot, campo) => `<div class="fld"><label for="lData_${campo}">${rot}</label><input id="lData_${campo}" type="date" class="txt" data-l="${campo}" value="${L[campo] || ''}"></div>`;
@@ -791,7 +809,7 @@ function pintarEditarTx() {
       <button type="button" data-a="eTodas" data-v="0" class="${!L.todas ? 'on' : ''}">Só esta (${t.parcela_n}/${t.parcela_de})</button></div>` : ''}
     <div class="fld"><label for="eDesc">Descrição</label><input id="eDesc" class="txt" data-l="desc" value="${esc(L.desc)}"></div>
     <div class="fld"><label for="eValor">Valor${multi && L.todas ? ' de cada parcela' : ''}</label><input id="eValor" class="txt" inputmode="decimal" data-l="valor" value="${esc(L.valor)}"></div>
-    <div class="fld"><span class="l">${ent ? 'Entrou em' : 'Pago com'}</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="econta" data-v="${c.id}">${ic(iconeConta(c))}${esc(c.nome)}</button>`).join('')}</div></div>
+    <div class="fld"><span class="l">${ent ? 'Entrou em' : 'Pago com'}</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="econta" data-v="${c.id}">${selo(c)}${esc(c.nome)}</button>`).join('')}</div></div>
     ${ent ? `<div class="fld"><span class="l">De quem veio</span><div class="chips"><button type="button" class="chip ${!L.de ? 'on' : ''}" data-a="ede" data-v="">Receita minha</button>
       ${D.pessoas.filter(p => !p.eu && p.ativo !== false).map(p => `<button type="button" class="chip ${L.de === p.id ? 'on' : ''}" data-a="ede" data-v="${p.id}">${esc(p.nome)}</button>`).join('')}</div></div>`
     : t.emprestimo ? '' : `<div class="fld"><span class="l">De quem é</span><div class="chips">${D.pessoas.filter(p => p.ativo !== false).map(p => `<button type="button" class="chip ${L.pessoa === p.id ? 'on' : ''}" data-a="epessoa" data-v="${p.id}">${esc(p.eu ? 'Você' : p.nome)}</button>`).join('')}</div></div>
@@ -916,7 +934,7 @@ function folhaRecebi(pid) {
   L = { modo:'recebi', pid, valor:fmtValorIn(Math.max(0, d.falta).toFixed(2)), conta:(ativos(D.contas).find(c => c.tipo !== 'credito') || {}).id || contaPadrao(), data:hoje() };
   abrirFolha(cabFolha(`Recebi de ${esc(p.nome)}`, `Abate dos gastos de ${mesNome(U.mes)}`) + `
     <div class="fld"><label for="rValor">Valor</label><input id="rValor" class="txt valor-in" inputmode="decimal" data-l="valor" value="${esc(L.valor)}"></div>
-    <div class="fld"><span class="l">Entrou em</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="rconta" data-v="${c.id}">${ic(iconeConta(c))}${esc(c.nome)}</button>`).join('')}</div></div>
+    <div class="fld"><span class="l">Entrou em</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="rconta" data-v="${c.id}">${selo(c)}${esc(c.nome)}</button>`).join('')}</div></div>
     <div class="fld"><label for="rData">Data</label><input id="rData" type="date" class="txt" data-l="data" value="${L.data}"></div>
     <div class="acoes"><button type="button" class="btn" data-a="fecharFolha">Cancelar</button><button type="button" class="btn pri" data-a="salvarRecebi">Registrar</button></div>`);
 }
@@ -925,7 +943,7 @@ function folhaReceberPg(id) {
   L = { modo:'receberPg', id, valor:fmtValorIn(r2(r.valor - r.pago).toFixed(2)), conta:(ativos(D.contas).find(c => c.tipo !== 'credito') || {}).id || contaPadrao(), data:hoje() };
   abrirFolha(cabFolha(`Recebi de ${esc(pessoa(r.pessoa_id).nome)}`, `Falta ${BRL(r.valor - r.pago)}`) + `
     <div class="fld"><label for="rValor">Quanto recebeu</label><input id="rValor" class="txt valor-in" inputmode="decimal" data-l="valor" value="${esc(L.valor)}"></div>
-    <div class="fld"><span class="l">Entrou em</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="rconta" data-v="${c.id}">${ic(iconeConta(c))}${esc(c.nome)}</button>`).join('')}</div></div>
+    <div class="fld"><span class="l">Entrou em</span><div class="chips">${ativos(D.contas).map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="rconta" data-v="${c.id}">${selo(c)}${esc(c.nome)}</button>`).join('')}</div></div>
     <p class="dica-campo">${r.tipo === 'emprestimo' ? 'A devolução de empréstimo não conta como receita sua.' : 'Entra como receita no mês aberto.'}</p>
     <div class="acoes"><button type="button" class="btn" data-a="fecharFolha">Cancelar</button><button type="button" class="btn pri" data-a="salvarReceberPg">Registrar</button></div>`);
 }
@@ -1015,16 +1033,25 @@ function pintarCat() {
 }
 function folhaConta2(id) {
   const c = id ? conta(id) : null;
-  L = { modo:'conta', id, nome:c ? c.nome : '', tipo:c ? c.tipo : 'credito', fecha:c && c.fecha ? String(c.fecha) : '', vence:c && c.vence ? String(c.vence) : '', dono:c ? c.dono_pessoa_id || eu().id : eu().id };
+  L = { modo:'conta', id, nome:c ? c.nome : '', tipo:c ? c.tipo : 'credito', fecha:c && c.fecha ? String(c.fecha) : '', vence:c && c.vence ? String(c.vence) : '', dono:c ? c.dono_pessoa_id || eu().id : eu().id,
+        cor:c ? c.cor || '' : '', sigla:c ? c.sigla || '' : '', logo:c ? c.logo || '' : '', final:c ? c.final || '' : '' };
   pintarConta2();
 }
 function pintarConta2() {
   const usos = L.id ? D.tx.filter(t => t.conta_id === L.id).length : 0;
   abrirFolha(cabFolha(L.id ? 'Editar cartão ou conta' : 'Novo cartão ou conta') + `
     <div class="fld"><label for="kNome">Nome</label><input id="kNome" class="txt" placeholder="Ex.: Nubank, Santander" data-l="nome" value="${esc(L.nome)}"></div>
+    <div class="fld"><span class="l">Banco</span>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">${selo({ logo:L.logo, sigla:L.sigla, cor:L.cor, tipo:L.tipo }, 46)}
+        <span class="dica-campo" style="flex:1">${L.logo ? 'Usando a sua imagem.' : L.sigla ? 'Selo com a cor do banco.' : 'Escolha o banco ou use uma imagem.'}</span></div>
+      <div class="chips rola">${BANCOS.map(([n, sg, cor]) => `<button type="button" class="chip ${!L.logo && L.sigla === sg && L.cor === cor ? 'on' : ''}" data-a="kBanco" data-v="${esc(n)}">${selo({ sigla:sg, cor }, 18)}${esc(n)}</button>`).join('')}</div>
+      <div class="linha-acoes" style="margin-top:8px"><label class="btn fino" for="kLogo">${ic('download','sm')}Usar uma imagem</label><input id="kLogo" type="file" accept="image/*" hidden>
+        ${L.logo || L.sigla ? `<button type="button" class="btn fino" data-a="kSemLogo">Tirar</button>` : ''}</div>
+      <span class="dica-campo">Dica: um print do logo no app do banco serve. A imagem é reduzida e guardada só para você.</span></div>
     <div class="fld"><span class="l">Tipo</span><div class="seg">${[['credito','Cartão de crédito'],['conta','Conta'],['pix','Pix'],['dinheiro','Dinheiro']].map(([v, t]) => `<button type="button" data-a="kTipo" data-v="${v}" class="${L.tipo === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     ${L.tipo === 'credito' ? `<div class="linha2"><div class="fld"><label for="kFecha">Fecha dia</label><input id="kFecha" class="txt" inputmode="numeric" data-l="fecha" value="${esc(L.fecha)}"></div>
-      <div class="fld"><label for="kVence">Vence dia</label><input id="kVence" class="txt" inputmode="numeric" data-l="vence" value="${esc(L.vence)}"></div></div>` : ''}
+      <div class="fld"><label for="kVence">Vence dia</label><input id="kVence" class="txt" inputmode="numeric" data-l="vence" value="${esc(L.vence)}"></div></div>
+      <div class="fld"><label for="kFinal">Final do cartão (opcional)</label><input id="kFinal" class="txt" inputmode="numeric" maxlength="4" placeholder="Ex.: 4821" data-l="final" value="${esc(L.final)}"></div>` : ''}
     <div class="fld"><span class="l">De quem são os gastos</span><div class="chips">${D.pessoas.filter(p => p.ativo !== false).map(p => `<button type="button" class="chip ${L.dono === p.id ? 'on' : ''}" data-a="kDono" data-v="${p.id}">${esc(p.eu ? 'Você' : p.nome)}</button>`).join('')}</div>
       <span class="dica-campo">Ao lançar com este cartão, a pessoa já vem escolhida. Útil para um cartão que só outra pessoa usa.</span></div>
     <div class="acoes">${L.id ? `<button type="button" class="btn perigo" data-a="excluirConta" data-v="${L.id}">${ic('trash','sm')}${usos ? 'Esconder' : 'Excluir'}</button>` : `<button type="button" class="btn" data-a="fecharFolha">Cancelar</button>`}
@@ -1048,7 +1075,7 @@ function pintarFixa() {
     ${L.regra !== 'ultimo' ? `<div class="fld"><label for="fN">${L.regra === 'util' ? 'Qual dia útil' : 'Dia do mês'}</label>
       <select id="fN" class="txt" data-c="fN">${Array.from({ length:L.regra === 'util' ? 10 : 31 }, (_, i) => i + 1).map(n => `<option value="${n}" ${(L.regra === 'util' ? L.n : L.dia) === n ? 'selected' : ''}>${L.regra === 'util' ? n + 'º dia útil' : 'Dia ' + n}</option>`).join('')}</select></div>` : ''}
     ${L.regra === 'util' ? `<div class="grupo" style="margin-bottom:14px">${tog(L.sabado, 'fSabado', '', 'Sábado conta como dia útil', 'É a regra da CLT para o pagamento do salário')}</div>` : ''}
-    <div class="fld"><span class="l">Cai em</span><div class="chips">${ativos(D.contas).filter(c => c.tipo !== 'credito').map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="fConta" data-v="${c.id}">${ic(iconeConta(c))}${esc(c.nome)}</button>`).join('')}</div></div>
+    <div class="fld"><span class="l">Cai em</span><div class="chips">${ativos(D.contas).filter(c => c.tipo !== 'credito').map(c => `<button type="button" class="chip ${L.conta === c.id ? 'on' : ''}" data-a="fConta" data-v="${c.id}">${selo(c)}${esc(c.nome)}</button>`).join('')}</div></div>
     <div class="previa">Próximas: ${prox.map(d => `<b>${diaSem(d)} ${dBR(d)}</b>`).join(', ')}.<br><span class="muted">Quando os bancos estiverem ligados, o app reconhece sozinho quando cair e aprende a variação normal do valor.</span></div>
     <div class="acoes">${L.id ? `<button type="button" class="btn perigo" data-a="excluirFixa" data-v="${L.id}">${ic('trash','sm')}Excluir</button>` : `<button type="button" class="btn" data-a="fecharFolha">Cancelar</button>`}
       <button type="button" class="btn pri" data-a="salvarFixa">Salvar</button></div>`);
@@ -1197,9 +1224,11 @@ const A = {
   excluirMeta: v => confirmar('Excluir meta?', 'Não tem como desfazer.', 'Excluir', () => tentar(async () => { await apagar('gf_metas', [v]); D.metas = D.metas.filter(x => x.id !== v); fecharFolha(); render(); toast('Meta excluída.'); }), true),
   verConta: v => { U.f = { q:'', tipo:'todos', conta:v, pessoa:'' }; ir('extrato'); },
   editarConta: v => folhaConta2(v || null),
-  kTipo: v => { L.tipo = v; pintarConta2(); }, kDono: v => { L.dono = v; pintarConta2(); },
+  kTipo: v => { L.tipo = v; pintarConta2(); },
+  kBanco: v => { const b = BANCOS.find(x => x[0] === v); if (!b) return; L.sigla = b[1]; L.cor = b[2]; L.logo = ''; if (!L.nome.trim()) L.nome = b[0]; pintarConta2(); },
+  kSemLogo: () => { L.logo = ''; L.sigla = ''; L.cor = ''; pintarConta2(); }, kDono: v => { L.dono = v; pintarConta2(); },
   salvarConta: () => { if (!L.nome.trim()) { toast('Dê um nome.'); return; }
-    const campos = { nome:L.nome.trim(), banco:L.nome.trim(), tipo:L.tipo, fecha:L.tipo === 'credito' ? (parseInt(L.fecha, 10) || null) : null, vence:L.tipo === 'credito' ? (parseInt(L.vence, 10) || null) : null, dono_pessoa_id:L.dono || null };
+    const campos = { nome:L.nome.trim(), banco:L.nome.trim(), tipo:L.tipo, fecha:L.tipo === 'credito' ? (parseInt(L.fecha, 10) || null) : null, vence:L.tipo === 'credito' ? (parseInt(L.vence, 10) || null) : null, dono_pessoa_id:L.dono || null, cor:L.cor || null, sigla:L.sigla || null, logo:L.logo || null, final:L.tipo === 'credito' ? ((L.final || '').replace(/\D/g, '').slice(-4) || null) : null };
     if (campos.fecha && (campos.fecha < 1 || campos.fecha > 31) || campos.vence && (campos.vence < 1 || campos.vence > 31)) { toast('Dia de fechamento e vencimento: de 1 a 31.'); return; }
     tentar(async () => { const n = L.id ? await alterar('gf_contas', L.id, campos) : (await gravar('gf_contas', [Object.assign({ ordem:D.contas.length + 1 }, campos)]))[0]; trocarNaLista(D.contas, [n]); fecharFolha(); render(); toast('Salvo.'); }); },
   excluirConta: v => { const usos = D.tx.filter(t => t.conta_id === v).length;
@@ -1281,8 +1310,20 @@ document.addEventListener('input', e => {
     if (L.modo === 'novaMeta') planoMeta(); else if (L.modo === 'novo') { previaParcela(); if (t.dataset.l === 'data' && L.tipo !== 'conta' && !L.mes) { /* mês automático acompanha a data */ } }
   }
 });
+function lerLogo(arq) {
+  if (!arq || !/^image\//.test(arq.type)) { toast('Escolha uma imagem.'); return; }
+  const url = URL.createObjectURL(arq), img = new Image();
+  img.onload = () => { const T = 96, cv = document.createElement('canvas'); cv.width = T; cv.height = T; const x = cv.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, T, T);
+    const lado = Math.min(img.width, img.height); x.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, T, T);
+    let d = cv.toDataURL('image/png'); if (d.length > 55000) d = cv.toDataURL('image/jpeg', 0.85);
+    URL.revokeObjectURL(url); if (!L || L.modo !== 'conta') return; L.logo = d; pintarConta2(); };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Não deu para abrir essa imagem.'); };
+  img.src = url;
+}
 document.addEventListener('change', e => {
   const t = e.target, c = t.dataset.c;
+  if (t.id === 'kLogo') { lerLogo(t.files && t.files[0]); return; }
   if (t.dataset.l === 'data' && L && L.modo === 'novo') { pintarLancar(); return; }
   if (t.dataset.l === 'parcLivre' && L) { pintarLancar(); return; }
   if (!c) return;
