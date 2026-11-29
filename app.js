@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.1-2026-11-29';
+const VERSAO = 'v1.2-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -582,7 +582,7 @@ VIEWS.ajustes = () => `
       <button type="button" class="cel" data-a="instalar"><span class="ic">${ic('phone')}</span><span class="meio"><b>Instalar na tela de início</b><small>Abre como aplicativo, sem a barra do navegador</small></span>${ic('right')}</button>
       <button type="button" class="cel" data-a="backupCsv"><span class="ic">${ic('download')}</span><span class="meio"><b>Planilha de todos os lançamentos</b><small>Arquivo CSV, abre no Excel</small></span>${ic('right')}</button>
       <button type="button" class="cel" data-a="backupJson"><span class="ic">${ic('download')}</span><span class="meio"><b>Backup completo</b><small>Arquivo de dados com tudo</small></span>${ic('right')}</button>
-      <button type="button" class="cel" data-a="importarFatura"><span class="ic">${ic('refresh')}</span><span class="meio"><b>Trazer novidades do FATURA</b><small>${D.cfg.importado_fatura_em ? 'Última vez em ' + new Date(D.cfg.importado_fatura_em).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }) + ' · ' : ''}só traz o que ainda não veio</small></span>${ic('right')}</button>
+      ${D.cfg.zerado_em ? '' : `<button type="button" class="cel" data-a="importarFatura"><span class="ic">${ic('refresh')}</span><span class="meio"><b>Trazer novidades do FATURA</b><small>${D.cfg.importado_fatura_em ? 'Última vez em ' + new Date(D.cfg.importado_fatura_em).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }) + ' · ' : ''}só traz o que ainda não veio</small></span>${ic('right')}</button>`}
       <button type="button" class="cel" data-a="sair"><span class="ic">${ic('x')}</span><span class="meio"><b>Sair</b><small>${esc(USUARIO.email)}</small></span></button>
     </div></div>
   <p class="dica-campo" style="margin-top:12px">GCA Finance · ${VERSAO}</p>`;
@@ -638,6 +638,11 @@ function folhaCalc() {
 const TIPOS_L = [['gasto','Gasto','out'],['receita','Receita','in'],['emprestei','Emprestei','swap'],['receber','A receber','coins'],['conta','Conta a pagar','zap']];
 function contaPadrao() { const c = ativos(D.contas).find(c => c.tipo === 'credito') || ativos(D.contas)[0]; return c ? c.id : null; }
 function folhaLancar(tipo) {
+  if (!ativos(D.contas).length && tipo !== 'conta') {
+    abrirFolha(cabFolha('Antes de lançar') + `<p class="muted" style="margin-bottom:16px">Cadastre pelo menos um cartão ou conta (pode ser "Dinheiro"). É por ele que o app sabe onde o gasto passou.</p>
+      <div class="acoes"><button type="button" class="btn" data-a="fecharFolha">Agora não</button><button type="button" class="btn pri" data-a="editarConta" data-v="">${ic('plus','sm')}Cadastrar cartão ou conta</button></div>`);
+    return;
+  }
   const ab = mesAberto();
   L = { modo:'novo', tipo:tipo || 'gasto', valor:'', desc:'', cat:(ativos(D.cats)[0] || {}).id, conta:contaPadrao(), pessoa:eu().id, de:'',
         parc:1, parcModo:'total', data:hoje(), mes:null, fixa:false, rep:12, ate:'', venc:'', mensal:false, deb:false, avisar:'no dia' };
