@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.4-2026-11-29';
+const VERSAO = 'v1.5-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -880,15 +880,16 @@ function mensagemCobranca(pid, k) {
 function folhaCobranca(pid) {
   const p = pessoa(pid), k = U.mes, d = deveMes(pid, k);
   if (!d.itens.length) { toast(`Nada para cobrar de ${p.nome} em ${mesNome(k)}.`); return; }
-  L = { modo:'cobranca', pid, tel:p.telefone || '' };
+  L = { modo:'cobranca', pid, tel:p.telefone || '', arq:null };
+  gerarRecibo(pid).then(r => { if (L && L.modo === 'cobranca' && L.pid === pid) L.arq = r; }).catch(e => console.error(e));
   abrirFolha(cabFolha(`Cobrar ${esc(p.nome)}`, `${mesLabel(k)} · ${d.itens.length} ${d.itens.length === 1 ? 'compra' : 'compras'}`) + `
-    <div class="acoes" style="margin-top:0;margin-bottom:14px"><button type="button" class="btn pri" data-a="imgCobranca" data-v="${pid}">${ic('download','sm')}Comprovante em imagem</button></div>
-    <div class="fld"><label for="cMsg">Mensagem (pode editar)</label><textarea id="cMsg" class="txt" rows="10">${esc(mensagemCobranca(pid, k))}</textarea></div>
+    <div class="fld"><label for="cMsg">Mensagem (pode editar)</label><textarea id="cMsg" class="txt" rows="9">${esc(mensagemCobranca(pid, k))}</textarea></div>
     <div class="fld"><label for="cTel">WhatsApp de ${esc(p.nome)}</label><input id="cTel" class="txt" inputmode="tel" placeholder="Ex.: 22999998888" data-l="tel" value="${esc(L.tel)}"></div>
-    <p class="dica-campo">No celular, a imagem abre o compartilhar: escolha o WhatsApp e a pessoa. O botão abaixo abre a conversa já com o texto.</p>
-    <div class="acoes"><button type="button" class="btn" data-a="copiarCobranca">Copiar texto</button><button type="button" class="btn pri" data-a="abrirWhats" data-v="${pid}">${ic('msg','sm')}Abrir WhatsApp</button></div>`);
+    <div class="acoes" style="margin-top:4px"><button type="button" class="btn pri" style="flex:1" data-a="enviarCobranca" data-v="${pid}">${ic('msg','sm')}Enviar imagem + mensagem</button></div>
+    <p class="dica-campo">Abre o compartilhar do celular: escolha o WhatsApp e ${esc(p.nome)}. A mensagem vai junto, como legenda da imagem. Ela também fica copiada: se não aparecer, é só colar.</p>
+    <div class="acoes"><button type="button" class="btn fino" data-a="imgCobranca" data-v="${pid}">${ic('download','sm')}Só a imagem</button><button type="button" class="btn fino" data-a="abrirWhats" data-v="${pid}">Só o texto</button><button type="button" class="btn fino" data-a="copiarCobranca">Copiar texto</button></div>`);
 }
-function reciboImagem(pid) {
+function gerarRecibo(pid) {
   const p = pessoa(pid), k = U.mes, d = deveMes(pid, k), items = d.itens;
   const porConta = {}; items.forEach(t => (porConta[t.conta_id] = porConta[t.conta_id] || []).push(t));
   const grupos = Object.entries(porConta).sort((a, b) => soma(b[1]) - soma(a[1]));
@@ -935,17 +936,35 @@ function reciboImagem(pid) {
   x.fillStyle = '#8b91a4'; x.font = F(500, 14);
   x.fillText('Gerado em ' + new Date().toLocaleDateString('pt-BR'), PAD, y + 40);
   x.textAlign = 'right'; x.fillText('GCA Finance', W - PAD, y + 40); x.textAlign = 'left';
-  cv.toBlob(b => {
-    const nome = `cobranca-${p.nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '-')}-${k}.png`;
-    const f = new File([b], nome, { type:'image/png' });
-    if (navigator.canShare && navigator.canShare({ files:[f] })) navigator.share({ files:[f], title:`Gastos ${p.nome}` }).then(() => toast('Comprovante compartilhado.')).catch(() => {});
-    else baixar(nome, b), toast('Imagem baixada. Anexe no WhatsApp.');
-  }, 'image/png');
+  return new Promise((ok, falha) => cv.toBlob(b => {
+    if (!b) { falha(new Error('imagem')); return; }
+    const nome = `cobranca-${p.nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-')}-${k}.png`;
+    ok({ blob:b, nome, file:new File([b], nome, { type:'image/png' }) });
+  }, 'image/png'));
+}
+function salvarTel(pid) {
+  const raw = (L.tel || '').replace(/\D/g, ''), p = pessoa(pid);
+  if (raw && raw !== (p.telefone || '')) tentar(async () => { const n = await alterar('gf_pessoas', pid, { telefone:raw }); trocarNaLista(D.pessoas, [n]); });
+  return raw;
+}
+// Só a imagem (compartilhar) ou baixar no computador
+function reciboImagem(pid) {
+  const r = L && L.arq; if (!r) { toast('Preparando a imagem, toque de novo.'); return; }
+  if (navigator.canShare && navigator.canShare({ files:[r.file] })) navigator.share({ files:[r.file], title:`Gastos ${pessoa(pid).nome}` }).then(() => toast('Comprovante compartilhado.')).catch(() => {});
+  else { baixar(r.nome, r.blob); toast('Imagem baixada. Anexe no WhatsApp.'); }
+}
+// Imagem + mensagem juntas: compartilhar do celular; no computador baixa a imagem e abre a conversa com o texto
+function enviarCobranca(pid) {
+  const r = L && L.arq, txt = $('#cMsg') ? $('#cMsg').value : '';
+  if (!r) { toast('Preparando a imagem, toque de novo.'); return; }
+  salvarTel(pid);
+  if (navigator.canShare && navigator.canShare({ files:[r.file], text:txt })) {
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+    navigator.share({ files:[r.file], text:txt }).then(() => toast('Cobrança enviada.')).catch(e => { if (e && e.name !== 'AbortError') toast('Não deu para compartilhar. Use "Só a imagem" e "Só o texto".'); });
+  } else { baixar(r.nome, r.blob); toast('Imagem baixada: anexe na conversa que vai abrir.'); abrirWhats(pid); }
 }
 function abrirWhats(pid) {
-  const raw = (L.tel || '').replace(/\D/g, ''), txt = $('#cMsg') ? $('#cMsg').value : '';
-  const p = pessoa(pid);
-  if (raw && raw !== (p.telefone || '')) tentar(async () => { const n = await alterar('gf_pessoas', pid, { telefone:raw }); trocarNaLista(D.pessoas, [n]); });
+  const raw = salvarTel(pid), txt = $('#cMsg') ? $('#cMsg').value : '';
   const num = raw ? (raw.length <= 11 ? '55' + raw : raw) : '';
   window.open(`https://wa.me/${num}?text=${encodeURIComponent(txt)}`, '_blank');
 }
@@ -1210,6 +1229,7 @@ const A = {
       fecharFolha(); render(); toast(`Recebido de ${p.nome}: ${BRL(v)}.`); }); },
   cobrar: v => folhaCobranca(v),
   imgCobranca: v => reciboImagem(v),
+  enviarCobranca: v => enviarCobranca(v),
   copiarCobranca: () => copiar($('#cMsg') ? $('#cMsg').value : ''),
   abrirWhats: v => abrirWhats(v),
   compras: v => { const d = deveMes(v, U.mes); abrirFolha(cabFolha(`Compras de ${esc(pessoa(v).nome)}`, `${mesLabel(U.mes)} · ${BRL(d.gasto)}`) + `<div class="grupo">${d.itens.sort((a, b) => b.data.localeCompare(a.data)).map(linhaTx).join('')}</div>`); },
