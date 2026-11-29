@@ -255,3 +255,7 @@ label.btn{cursor:pointer}
 .qr img{width:240px;height:240px;max-width:100%;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--line)}
 .previa-img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff}
 .legenda-previa{white-space:pre-wrap;font-size:14px;line-height:1.45;background:var(--surface-2);border-radius:12px;padding:12px 14px}
+
+/* logo nova (29/11) */
+.selo-img{width:30px;height:30px;border-radius:9px;display:block;flex:none;object-fit:cover}
+.logo-login{display:block;width:100%;max-width:320px;height:auto;border-radius:18px;margin:0 0 20px}

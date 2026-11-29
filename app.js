@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.7-2026-11-29';
+const VERSAO = 'v1.8-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -1500,7 +1500,7 @@ function telaEntrar(msg) {
   $('#topo').hidden = true; $('#menu').hidden = true;
   $('#tela').className = 'login gut';
   $('#tela').innerHTML = `<form class="login-caixa" id="fEntrar" autocomplete="on">
-    <span class="selo">GCA</span><h1>GCA Finance</h1><p class="muted" style="margin-bottom:22px">Entre com o mesmo e-mail e senha do FATURA.</p>
+    <img class="logo-login" src="logo-completa.jpg" alt="GCA Finance"><h1>Entrar</h1><p class="muted" style="margin-bottom:22px">Entre com o mesmo e-mail e senha do FATURA.</p>
     ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
     <div class="fld"><label for="eEmail">E-mail</label><input id="eEmail" name="email" type="email" class="txt" autocomplete="username" required></div>
     <div class="fld"><label for="eSenha">Senha</label><input id="eSenha" name="password" type="password" class="txt" autocomplete="current-password" required></div>
