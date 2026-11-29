@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1-2026-11-29';
+const VERSAO = 'v1.1-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */

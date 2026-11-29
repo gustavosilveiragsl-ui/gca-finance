@@ -224,3 +224,17 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .rot-mes{font-size:12px;color:var(--muted)}
 .mini-in{height:40px;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);padding:0 10px;font-size:16px;width:100%}
 .linha-acoes{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ---------- só rola na vertical (29/11) ---------- */
+.folha,.tela{overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y}
+.folha .chips.rola,.tela .chips.rola{margin-right:0;padding-right:0;touch-action:pan-x pan-y;overscroll-behavior-x:contain}
+.linha2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.fld,.grupo,.seg,.chips,.meta-card,.hero{min-width:0;max-width:100%}
+input[type="date"].txt{display:block;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left}
+input[type="date"]::-webkit-date-and-time-value{text-align:left}
+.seg button{min-width:0}
+.mini-in{max-width:100%}
+/* iPhone ignora overflow:hidden no body: a página inteira fica presa na tela, como no portal do GCA */
+.palco{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);bottom:env(safe-area-inset-bottom,0px);height:auto;overflow:hidden;touch-action:pan-y}
+.app{max-width:min(440px,100vw)}
+.ov{touch-action:pan-y}
