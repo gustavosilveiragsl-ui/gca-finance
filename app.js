@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.10-2026-11-29';
+const VERSAO = 'v1.11-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -163,6 +163,48 @@ const waLigado = () => D.wa && D.wa.estado === 'conectado';
 function diaEnvio(pid, k) {
   const f = deveMes(pid, k).itens.map(t => conta(t.conta_id)).filter(c => c.tipo === 'credito' && c.fecha).map(c => +c.fecha);
   return diaNoMes(mkAdd(k, 1), Math.min(28, (f.length ? Math.max(...f) : 0) + 1));
+}
+/* notificações no celular */
+const instalado = () => window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const ehIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function estadoPush() {
+  if (!pushSuportado()) return ehIphone() && !instalado() ? 'instalar' : 'sem-suporte';
+  if (Notification.permission === 'denied') return 'negado';
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
+    return sub && Notification.permission === 'granted' ? 'ligado' : 'desligado'; } catch (e) { return 'desligado'; }
+}
+function chaveB64(b64) { const p = '='.repeat((4 - b64.length % 4) % 4), s = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); }
+async function ligarPush() {
+  const perm = await Notification.requestPermission(); // tem que ser a 1ª coisa do toque (iPhone)
+  if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Você bloqueou as notificações. Libere em Ajustes do celular → Notificações → GCA Finance.' : 'Sem permissão para notificar.');
+  const reg = await navigator.serviceWorker.ready;
+  const { chave } = await zap('push_chave');
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:chaveB64(chave) });
+  await zap('push_inscrever', { sub:sub.toJSON(), aparelho:(ehIphone() ? 'iPhone' : navigator.platform || 'aparelho') + ' · ' + new Date().toLocaleDateString('pt-BR') });
+}
+async function desligarPush() {
+  const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+  if (sub) { await zap('push_sair', { endpoint:sub.endpoint }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+}
+const TIPOS_NOTIF = [['contas','Contas a pagar','Um dia antes e no dia do vencimento'],['faturas','Faturas dos cartões','No dia que fecha e 2 dias antes de vencer, com o total'],
+  ['cobrancas','Cobranças pelo WhatsApp','Quando uma cobrança fica pronta para aprovar e quando é enviada'],['receber','Dia combinado de receber','Empréstimos e valores a receber com data'],['metas','Metas','No dia do lembrete de guardar dinheiro']];
+const notifOn = t => !D.cfg.notif || D.cfg.notif[t] !== false;
+function folhaNotif() { L = { modo:'notif', estado:'...' }; pintarNotif(); estadoPush().then(e => { if (L && L.modo === 'notif') { L.estado = e; pintarNotif(); } }); }
+function pintarNotif() {
+  const e = L.estado;
+  const txt = { '...':['Conferindo…',''], ligado:['Ligadas neste celular','Os avisos chegam mesmo com o app fechado.'], desligado:['Desligadas neste celular','Toque em "Ligar notificações" e depois em Permitir.'],
+    negado:['Bloqueadas pelo celular','Libere em Ajustes do celular → Notificações → GCA Finance, depois volte aqui.'],
+    instalar:['Instale o app primeiro','No iPhone, as notificações só funcionam no app instalado na Tela de Início (Safari → Compartilhar → Adicionar à Tela de Início). Depois abra pelo ícone.'],
+    'sem-suporte':['Este navegador não recebe notificações','Use o app instalado no celular.'] }[e] || ['', ''];
+  abrirFolha(cabFolha('Notificações', 'Avisos no celular, mesmo com o app fechado') + `
+    <div class="grupo" style="margin-bottom:12px"><div class="cel"><span class="ic ${e === 'ligado' ? 'ok' : ''}">${ic(e === 'ligado' ? 'check' : 'clock')}</span><span class="meio"><b>${txt[0]}</b><small class="wrap">${txt[1]}</small></span></div></div>
+    <div class="acoes" style="margin-bottom:16px">${e === 'ligado'
+      ? `<button type="button" class="btn" data-a="pushDesligar">Desligar</button><button type="button" class="btn pri" data-a="pushTestar">Enviar uma de teste</button>`
+      : e === 'desligado' ? `<button type="button" class="btn pri" style="flex:1" data-a="pushLigar">Ligar notificações</button>` : ''}</div>
+    <div class="fld"><span class="l">O que avisar</span><div class="grupo">${TIPOS_NOTIF.map(([k, t, sub]) => tog(notifOn(k), 'notifTipo', k, t, sub)).join('')}</div></div>
+    <p class="dica-campo">Os avisos do dia saem a partir das 8h. Cada aviso chega uma vez só. Se usar o app em mais de um celular, ligue em cada um.</p>`);
 }
 const STATUS_COB = { aguardando:'esperando sua aprovação', aprovada:'na fila para enviar', enviando:'enviando', enviada:'enviada', erro:'não foi', cancelada:'não enviada' };
 
@@ -593,7 +635,7 @@ VIEWS.lembretes = () => {
     <button type="button" class="btn fino pri" data-a="lancar" data-v="conta">${ic('plus','sm')}Conta a pagar</button></div>
   <div class="grupo">${l.length ? l.map(linhaLembrete).join('') : vazio('Nada por aqui. Cadastre suas contas a pagar.', 'clock')}</div>
   ${pagos.length ? `<div class="sec"><div class="sec-t"><h2>Pagas</h2></div><div class="grupo">${pagos.map(x => `<button type="button" class="cel" data-a="lembrete" data-v="${x.id}"><span class="ic ok">${ic('check')}</span><span class="meio"><b>${esc(x.nome)}</b><small>vencia ${dBR(x.vence)}</small></span>${x.valor ? `<span class="valor">${BRL(x.valor)}</span>` : ''}</button>`).join('')}</div></div>` : ''}
-  <p class="dica-campo" style="margin-top:10px">As notificações no celular chegam na próxima etapa. Por enquanto, os lembretes aparecem aqui e no Início.</p>`;
+  <p class="dica-campo" style="margin-top:10px">Esses avisos também chegam no celular: Ajustes → Notificações.</p>`;
 };
 VIEWS.previsao = () => {
   const ab = mesAberto(), meses = Array.from({ length:12 }, (_, i) => mkAdd(ab, i + 1));
@@ -622,6 +664,8 @@ VIEWS.ajustes = () => `
       <button type="button" class="cel" data-a="cadastros" data-v="cats"><span class="ic">${ic('bag')}</span><span class="meio"><b>Categorias</b><small>${ativos(D.cats).length} categorias</small></span>${ic('right')}</button>
       <button type="button" class="cel" data-a="ir" data-v="contas"><span class="ic">${ic('card')}</span><span class="meio"><b>Cartões e contas</b><small>${ativos(D.contas).length} cadastrados · fechamento, vencimento e dono</small></span>${ic('right')}</button>
     </div></div>
+  <div class="sec"><div class="sec-t"><h2>Avisos</h2></div>
+    <div class="grupo"><button type="button" class="cel" data-a="notif"><span class="ic">${ic('clock')}</span><span class="meio"><b>Notificações no celular</b><small>Contas, faturas, cobranças, dia combinado e metas</small></span>${ic('right')}</button></div></div>
   <div class="sec"><div class="sec-t"><h2>Cobranças</h2></div>
     <div class="grupo"><button type="button" class="cel" data-a="whats"><span class="ic ${waLigado() ? 'ok' : ''}">${ic('msg')}</span><span class="meio"><b>WhatsApp automático</b><small>${waLigado() ? 'Conectado' + (D.wa.numero ? ' · ' + esc(D.wa.numero) : '') : 'Desconectado · toque para conectar'} · ${D.pessoas.filter(p => p.cobrar_auto && p.ativo !== false).length} com cobrança automática</small></span>${ic('right')}</button></div></div>
   <div class="sec"><div class="sec-t"><h2>Mês e meta</h2></div>
@@ -1274,6 +1318,11 @@ function toast(msg) { $('#toastTxt').textContent = msg; $('#toast').hidden = fal
 const A = {
   ir: v => ir(v),
   whats: () => folhaWhats(),
+  notif: () => folhaNotif(),
+  pushLigar: () => tentar(async () => { await ligarPush(); L.estado = await estadoPush(); pintarNotif(); render(); toast('Notificações ligadas. Toque em "Enviar uma de teste".'); }),
+  pushDesligar: () => tentar(async () => { await desligarPush(); L.estado = await estadoPush(); pintarNotif(); toast('Notificações desligadas neste celular.'); }),
+  pushTestar: () => tentar(async () => { await zap('push_testar'); toast('Enviada. Deve chegar em alguns segundos.'); }),
+  notifTipo: v => { const n = Object.assign({}, D.cfg.notif || {}); n[v] = !notifOn(v); D.cfg.notif = n; pintarNotif(); salvarCfg({ notif:n }).catch(erro); },
   waAtualizar: () => tentar(async () => { const r = await zap('estado'); D.wa = Object.assign(D.wa || {}, { estado:r.estado, numero:r.numero }); pintarWhats(); render(); }),
   waConectar: () => tentar(async () => { toast('Gerando o código…'); const r = await zap('conectar'); D.wa = Object.assign(D.wa || {}, { estado:r.estado }); L.qr = r.qr || ''; pintarWhats(); render(); if (r.estado === 'conectado') toast('Já estava conectado.'); }),
   waTestar: () => tentar(async () => { await zap('testar'); toast('Teste enviado. Confira no seu WhatsApp.'); }),
