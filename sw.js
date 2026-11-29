@@ -1,5 +1,5 @@
 /* GCA Finance: guarda só as telas do app (os dados vêm sempre do banco). Troque VERSAO a cada publicação. */
-const VERSAO = 'gcaf-v2.1-2026-11-29';
+const VERSAO = 'gcaf-v2.2-2026-11-29';
 const ARQS = ['./', './index.html', './app.js', './estilo.css', './manifest.webmanifest', './icone-192.png', './icone-512.png', './icone-180.png', './icone-maskable-512.png', './marca-gca.png', './logo-completa.png', './logo-completa-clara.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQS.map(u => new Request(u, { cache:'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSAO).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

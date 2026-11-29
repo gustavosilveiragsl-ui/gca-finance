@@ -262,3 +262,8 @@ label.btn{cursor:pointer}
 .logo-p-claro{display:block}.logo-p-escuro{display:none}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .logo-p-claro{display:none} :root:not([data-theme="light"]) .logo-p-escuro{display:block} }
 :root[data-theme="dark"] .logo-p-claro{display:none} :root[data-theme="dark"] .logo-p-escuro{display:block}
+
+/* total do filtro no extrato (29/11) */
+.total-filtro{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.total-filtro small{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:2px}
+.total-filtro b{font-size:17px;font-weight:700;letter-spacing:-.01em}

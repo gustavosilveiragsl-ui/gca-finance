@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v2.1-2026-11-29';
+const VERSAO = 'v2.2-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -315,17 +315,21 @@ VIEWS.inicio = () => {
   const lemb = proximosLembretes().slice(0, 4);
   const virou = mesHoje() > ab;
   const nome = (D.cfg.nome || '').trim();
+  // mês que ainda não começou: previsão com as receitas já lançadas para ele
+  const futuro = k > ab, metasF = futuro ? D.metas.filter(m => m.obrigatoria && !m.concluida_em && (!m.ate || m.ate >= k)).reduce((a, m) => a + mensalMeta(m), 0) : 0;
+  const prev = futuro && s.base > 0 ? r2(s.base - s.meus - metasF) : null;
   return `
   <div class="cab"><div><h1>${nome ? 'Olá, ' + esc(nome.split(' ')[0]) : 'Olá'}</h1><p>${cap(diaSem(hoje()))}, ${+hoje().slice(8)} de ${MESN[new Date().getMonth()]}</p></div></div>
   ${mesbar()}
   <section class="hero" aria-label="Resumo do mês">
-    <div class="rot">${k > ab ? 'Já comprometido neste mês' : aberto ? (s.meta > 0 ? 'Disponível da sua meta de gastos' : 'Disponível para gastar') : 'Sobrou no mês'}</div>
-    <div class="big ${s.disp < 0 ? 'neg' : ''}">${k > ab ? BRL(s.meus) : BRL(s.disp)}</div>
+    <div class="rot">${futuro ? (prev !== null ? 'Previsto para sobrar' : 'Já comprometido neste mês') : aberto ? (s.meta > 0 ? 'Disponível da sua meta de gastos' : 'Disponível para gastar') : 'Sobrou no mês'}</div>
+    <div class="big ${(prev !== null ? prev : futuro ? 0 : s.disp) < 0 ? 'neg' : ''}">${futuro ? BRL(prev !== null ? prev : s.meus) : BRL(s.disp)}</div>
+    ${futuro && prev === null ? `<p class="dica-campo" style="margin:-4px 0 10px">Lance as receitas previstas deste mês (salário e outras) para ver quanto vai sobrar.</p>` : ''}
     <div class="barra"><i style="width:${barra.toFixed(1)}%"></i></div>
     <div class="tres">
       <div><small>${s.meta > 0 ? 'Meta de gastos' : 'Receitas'}</small><b>${BRL(s.base)}</b></div>
       <div><small>Seus gastos</small><b>${BRL(s.meus)}</b></div>
-      <div><small>Metas</small><b>${BRL(s.metas)}</b></div>
+      <div><small>Metas</small><b>${BRL(futuro ? metasF : s.metas)}</b></div>
     </div>
     <button type="button" class="link" data-a="calc">Como é calculado</button>
   </section>
@@ -423,7 +427,7 @@ VIEWS.extrato = () => {
   <div class="chips rola">${chip(!fl.contas.length, 'filtroConta', '', 'Todos')}${cred.length > 1 && D.contas.some(c => c.tipo !== 'credito') ? chip(fl.contas.length === cred.length && cred.every(id => fl.contas.includes(id)), 'filtroConta', '*cred', 'Só cartões') : ''}${contasUsadas.map(id => chip(fl.contas.includes(id), 'filtroConta', id, selo(conta(id)) + esc(conta(id).nome))).join('')}</div>
   <div class="filtro-rot">De quem</div>
   <div class="chips rola">${chip(fl.quem === 'todos', 'filtroQuem', 'todos', 'Todos')}${chip(fl.quem === 'meus', 'filtroQuem', 'meus', 'Só minhas')}${chip(fl.quem === 'outros', 'filtroQuem', 'outros', 'Dos outros')}${pessoasUsadas.map(id => chip(fl.quem === id, 'filtroQuem', id, ic('user') + esc(pessoa(id).nome))).join('')}</div>
-  <div id="resumoLista" class="dica-campo" style="margin-top:10px"></div>
+  <div id="resumoLista" style="margin-top:12px"></div>
   <div id="lista"></div>`;
 };
 function filtrarLista() {
@@ -448,7 +452,10 @@ function pintarLista() {
   const el = $('#lista'); if (!el) return;
   const l = filtrarLista();
   const sai = soma(l.filter(t => t.tipo === 'saida')), ent = soma(l.filter(t => t.tipo === 'entrada'));
-  $('#resumoLista').innerHTML = l.length ? `${l.length} ${l.length === 1 ? 'lançamento' : 'lançamentos'} · saídas <b class="num">${BRL(sai)}</b>${ent ? ` · entradas <b class="num">${BRL(ent)}</b>` : ''}` : '';
+  $('#resumoLista').innerHTML = l.length ? `<div class="total-filtro">
+      <div><small>Saídas</small><b class="num">${BRL(sai)}</b></div>
+      ${ent ? `<div><small>Entradas</small><b class="num v-in">${BRL(ent)}</b></div><div><small>Resultado</small><b class="num ${ent - sai < 0 ? 'v-bad' : ''}">${BRL(ent - sai)}</b></div>` : ''}
+    </div><div class="dica-campo" style="margin-top:6px">${l.length} ${l.length === 1 ? 'lançamento' : 'lançamentos'} no filtro${U.f.tipo === 'revisar' ? ' (todos os meses)' : ' de ' + mesNome(U.mes)}</div>` : '';
   if (!l.length) { el.innerHTML = vazio('Nada encontrado neste mês com esse filtro.', 'search'); return; }
   const dias = {}; l.forEach(t => (dias[t.data] = dias[t.data] || []).push(t));
   el.innerHTML = Object.keys(dias).map(d => { const tot = soma(dias[d].filter(t => t.tipo === 'saida'));
