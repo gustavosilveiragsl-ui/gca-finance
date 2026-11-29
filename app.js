@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.6-2026-11-29';
+const VERSAO = 'v1.7-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -100,15 +100,17 @@ async function lerTudo(tabela, ordem) {
 }
 const numerar = (l, campos) => l.forEach(x => campos.forEach(c => { if (x[c] != null) x[c] = +x[c]; }));
 async function carregar() {
-  const [cfg, pessoas, cats, contas, tx, receber, metas, lembretes, fixas] = await Promise.all([
+  const [cfg, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, wa] = await Promise.all([
     sb.from('gf_config').select('*').maybeSingle(),
     lerTudo('gf_pessoas', 'ordem'), lerTudo('gf_categorias', 'ordem'), lerTudo('gf_contas', 'ordem'),
     lerTudo('gf_lancamentos', 'data'), lerTudo('gf_receber', 'criado_em'), lerTudo('gf_metas', 'criado_em'),
-    lerTudo('gf_lembretes', 'vence'), lerTudo('gf_receitas_fixas', 'criado_em') ]);
+    lerTudo('gf_lembretes', 'vence'), lerTudo('gf_receitas_fixas', 'criado_em'),
+    lerTudo('gf_cobrancas', 'criado_em').catch(() => []), sb.from('gf_whatsapp').select('*').maybeSingle() ]);
   if (cfg.error) throw cfg.error;
   numerar(tx, ['valor']); numerar(receber, ['valor','pago']); numerar(metas, ['alvo','guardado','mensal']);
   numerar(lembretes, ['valor']); numerar(contas, ['limite']); numerar(fixas, ['valor_esperado']);
-  D = { cfg:cfg.data, pessoas, cats, contas, tx, receber, metas, lembretes, fixas };
+  numerar(cobs, ['valor']);
+  D = { cfg:cfg.data, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, wa:(wa && wa.data) || { estado:'desconectado' } };
   if (!D.cfg) {
     const { data, error } = await sb.from('gf_config').insert({ nome:null }).select().single();
     if (error) throw error; D.cfg = data;
@@ -147,6 +149,22 @@ async function tentar(fn) {
   if (ocupado) return; ocupado = true;
   try { await fn(); } catch (e) { erro(e); } finally { ocupado = false; }
 }
+
+/* ================================================================ WhatsApp (servidor) */
+async function zap(acao, extra) {
+  const { data, error } = await sb.functions.invoke('gf-whatsapp', { body:Object.assign({ acao }, extra || {}) });
+  if (error) { let m = error.message; try { const j = await error.context.json(); m = j.erro || m; } catch (e) {} throw new Error(m); }
+  if (data && data.erro) throw new Error(data.erro);
+  return data || {};
+}
+async function recarregarCobs() { try { const l = await lerTudo('gf_cobrancas', 'criado_em'); numerar(l, ['valor']); D.cobs = l; } catch (e) {} }
+const waLigado = () => D.wa && D.wa.estado === 'conectado';
+// mesma regra do servidor: mês seguinte, 1 dia depois do fechamento mais tardio dos cartões que a pessoa usou, 9h
+function diaEnvio(pid, k) {
+  const f = deveMes(pid, k).itens.map(t => conta(t.conta_id)).filter(c => c.tipo === 'credito' && c.fecha).map(c => +c.fecha);
+  return diaNoMes(mkAdd(k, 1), Math.min(28, (f.length ? Math.max(...f) : 0) + 1));
+}
+const STATUS_COB = { aguardando:'esperando sua aprovação', aprovada:'na fila para enviar', enviando:'enviando', enviada:'enviada', erro:'não foi', cancelada:'não enviada' };
 
 /* ================================================================ cálculos */
 function stats(k) {
@@ -268,6 +286,7 @@ VIEWS.inicio = () => {
     <button type="button" class="link" data-a="fecharMes">Fechar ${mesNome(ab)}</button></div>` : ''}
   ${k < ab && k === mkAdd(ab, -1) ? `<div class="faixa-mes">${ic('lock','sm')}<span>${cap(mesNome(k))} está fechado.</span><button type="button" class="link" data-a="reabrir" data-v="${k}">Reabrir</button></div>` : ''}
 
+  ${blocoCobrancas()}
   ${blocoFaturas(k)}
 
   <div class="sec"><div class="sec-t"><h2>Últimos gastos</h2><button type="button" class="link" data-a="ir" data-v="extrato">Ver extrato</button></div>
@@ -483,6 +502,8 @@ VIEWS.pessoas = () => {
         <div class="fim"><span class="valor" style="font-size:18px">${r.falta > 0.004 ? BRL(r.falta) : 'quitado'}</span><small class="muted" style="font-size:12px">${r.falta > 0.004 ? 'falta' : ''}</small></div></div>
       <div class="barra ${r.falta <= 0.004 ? 'ok' : ''}"><i style="width:${r.gasto ? Math.min(100, r.recebido / r.gasto * 100).toFixed(1) : 100}%"></i></div>
       <div class="dica-campo">Gastou ${BRL(r.gasto)} · já pagou ${BRL(r.recebido)}</div>
+      ${r.p.cobrar_auto ? (() => { const c = (D.cobs || []).find(x => x.pessoa_id === r.p.id && x.mes === k);
+        return `<div class="dica-campo">${ic('msg','sm')} WhatsApp automático: ${c ? STATUS_COB[c.status] + (c.status === 'enviada' && c.enviado_em ? ' em ' + new Date(c.enviado_em).toLocaleDateString('pt-BR') : '') : r.falta > 0.004 ? 'sai ' + diaSem(diaEnvio(r.p.id, k)) + ' ' + dBR(diaEnvio(r.p.id, k)) + ' às 9h' : 'nada a cobrar'}</div>`; })() : ''}
       <div class="linha-acoes">
         ${r.falta > 0.004 ? `<button type="button" class="btn fino pri" data-a="recebi" data-v="${r.p.id}">${ic('in','sm')}Recebi ${BRL(r.falta)}</button>` : ''}
         <button type="button" class="btn fino" data-a="cobrar" data-v="${r.p.id}">${ic('msg','sm')}Cobrar</button>
@@ -600,6 +621,8 @@ VIEWS.ajustes = () => `
       <button type="button" class="cel" data-a="cadastros" data-v="cats"><span class="ic">${ic('bag')}</span><span class="meio"><b>Categorias</b><small>${ativos(D.cats).length} categorias</small></span>${ic('right')}</button>
       <button type="button" class="cel" data-a="ir" data-v="contas"><span class="ic">${ic('card')}</span><span class="meio"><b>Cartões e contas</b><small>${ativos(D.contas).length} cadastrados · fechamento, vencimento e dono</small></span>${ic('right')}</button>
     </div></div>
+  <div class="sec"><div class="sec-t"><h2>Cobranças</h2></div>
+    <div class="grupo"><button type="button" class="cel" data-a="whats"><span class="ic ${waLigado() ? 'ok' : ''}">${ic('msg')}</span><span class="meio"><b>WhatsApp automático</b><small>${waLigado() ? 'Conectado' + (D.wa.numero ? ' · ' + esc(D.wa.numero) : '') : 'Desconectado · toque para conectar'} · ${D.pessoas.filter(p => p.cobrar_auto && p.ativo !== false).length} com cobrança automática</small></span>${ic('right')}</button></div></div>
   <div class="sec"><div class="sec-t"><h2>Mês e meta</h2></div>
     <div class="grupo">
       <div class="cel"><span class="ic">${ic('calendar')}</span><span class="meio"><b>Mês aberto: ${mesLabel(mesAberto())}</b><small>Feche no Início quando a conta do mês acabar</small></span></div>
@@ -641,6 +664,16 @@ function abrirFolha(html) {
   f.scrollTop = rol; if (mesma) f.querySelectorAll('.chips').forEach((e, i) => { if (lados[i]) e.scrollLeft = lados[i]; });
 }
 function fecharFolha() { $('#ov').hidden = true; $('#folha').innerHTML = ''; $('#folha').dataset.t = ''; L = null; }
+function blocoCobrancas() {
+  const pend = (D.cobs || []).filter(c => c.status === 'aguardando' || c.status === 'erro');
+  const presas = (D.cobs || []).filter(c => c.status === 'aprovada').length;
+  if (!pend.length && !(presas && !waLigado())) return '';
+  return `<div class="sec"><div class="sec-t"><h2>Cobranças pelo WhatsApp</h2></div>
+    ${presas && !waLigado() ? `<div class="faixa-mes">${ic('msg','sm')}<span>${presas} ${presas === 1 ? 'cobrança aprovada está' : 'cobranças aprovadas estão'} esperando o WhatsApp conectar.</span><button type="button" class="link" data-a="whats">Conectar</button></div>` : ''}
+    ${pend.length ? `<div class="grupo">${pend.map(c => `<button type="button" class="cel" data-a="aprovarCob" data-v="${c.id}"><span class="ic">${ic('msg')}</span>
+      <span class="meio"><b>${esc(pessoa(c.pessoa_id).nome)}</b><small class="wrap">${c.status === 'erro' ? 'Não foi: ' + esc(c.erro || 'erro') : `${cap(mesNome(c.mes))} · ${pessoa(c.pessoa_id).cobrar_aprovado ? 'aprovar' : '1º mês: veja e aprove'}`}</small></span>
+      <span class="fim"><span class="valor">${BRL(c.valor)}</span><small class="muted" style="font-size:12px">${c.status === 'erro' ? 'tentar de novo' : 'ver e aprovar'}</small></span></button>`).join('')}</div>` : ''}</div>`;
+}
 function faturasMes(k) {
   return ativos(D.contas).filter(c => c.tipo === 'credito').map(c => {
     const l = D.tx.filter(t => t.tipo === 'saida' && t.conta_id === c.id && t.mes === k);
@@ -1058,10 +1091,62 @@ function planoMeta() {
     const n = Math.ceil(falta / mv); el.innerHTML = `Guardando <b>${BRL(mv)}</b> por mês, você chega lá em ${n} ${n === 1 ? 'mês' : 'meses'}: ${mesLabel(mkAdd(mesAberto(), Math.max(0, n - 1))).toLowerCase()}.`; }
 }
 
+/* ---------------------------------------------------------------- WhatsApp automático */
+let vigiaWa = null;
+function folhaWhats() {
+  L = { modo:'whats', qr:'', ocupado:false };
+  pintarWhats();
+  zap('estado').then(r => { D.wa = Object.assign(D.wa || {}, { estado:r.estado, numero:r.numero }); if (L && L.modo === 'whats') pintarWhats(); render(); }).catch(() => {});
+}
+function pintarWhats() {
+  const w = D.wa || {}, est = w.estado || 'desconectado';
+  const nAuto = D.pessoas.filter(p => p.cobrar_auto && p.ativo !== false).length;
+  abrirFolha(cabFolha('WhatsApp automático', 'Cobranças saem do seu número') + `
+    <div class="grupo" style="margin-bottom:14px"><div class="cel"><span class="ic ${est === 'conectado' ? 'ok' : ''}">${ic(est === 'conectado' ? 'check' : 'msg')}</span>
+      <span class="meio"><b>${est === 'conectado' ? 'Conectado' : est === 'conectando' ? 'Esperando a leitura do QR code' : 'Desconectado'}</b><small>${est === 'conectado' && w.numero ? 'Número ' + esc(w.numero) : est === 'conectando' ? 'Leia o código abaixo com o celular' : 'Conecte para as cobranças saírem sozinhas'}</small></span></div></div>
+    ${est === 'conectando' && L.qr ? `<div class="qr"><img src="${L.qr.startsWith('data:') ? L.qr : 'data:image/png;base64,' + L.qr}" alt="QR code do WhatsApp"></div>
+      <p class="dica-campo" style="margin-bottom:12px">No celular do número que vai mandar as cobranças: WhatsApp → <b>Configurações</b> (ou os três pontinhos) → <b>Aparelhos conectados</b> → <b>Conectar um aparelho</b> → leia este código. O código muda a cada meio minuto; se vencer, toque em "Novo código".</p>` : ''}
+    <div class="acoes">${est === 'conectado'
+      ? `<button type="button" class="btn" data-a="waDesconectar">Desconectar</button><button type="button" class="btn pri" data-a="waTestar">${ic('msg','sm')}Enviar teste para mim</button></div>
+        ${exemploCob() ? `<div class="acoes" style="margin-top:8px"><button type="button" class="btn" style="flex:1" data-a="waExemplo">Ver uma cobrança de exemplo no meu WhatsApp</button>` : '<div>'}`
+      : `<button type="button" class="btn" data-a="waAtualizar">${ic('refresh','sm')}Atualizar</button><button type="button" class="btn pri" data-a="waConectar">${est === 'conectando' ? 'Novo código' : 'Conectar'}</button>`}</div>
+    <p class="dica-campo" style="margin-top:12px">${nAuto ? `Cobrança automática ligada para ${nAuto} ${nAuto === 1 ? 'pessoa' : 'pessoas'}.` : 'Nenhuma pessoa com cobrança automática ainda.'} Para ligar, vá em Ajustes → Pessoas → escolha a pessoa → "Cobrar automático pelo WhatsApp".</p>
+    <p class="dica-campo" style="margin-top:6px">Como funciona: no mês seguinte, um dia depois que fecha o último cartão que a pessoa usou, às 9h, sai a imagem do comprovante com uma mensagem curta. No 1º mês de cada pessoa você vê e aprova no Início; depois vai sozinha. Quem já pagou tudo não recebe.</p>`);
+  clearInterval(vigiaWa);
+  if (est === 'conectando') vigiaWa = setInterval(async () => {
+    if (!L || L.modo !== 'whats' || $('#ov').hidden) { clearInterval(vigiaWa); return; }
+    try { const r = await zap('estado'); if (r.estado !== (D.wa || {}).estado) { D.wa = Object.assign(D.wa || {}, { estado:r.estado, numero:r.numero }); if (r.estado === 'conectado') toast('WhatsApp conectado.'); pintarWhats(); render(); } } catch (e) {}
+  }, 3000);
+}
+// pessoa com gastos no mês aberto (ou no anterior) para o exemplo
+function exemploCob() {
+  for (const k of [mesAberto(), mkAdd(mesAberto(), -1)]) { const p = D.pessoas.filter(x => !x.eu && x.reembolsa !== false && x.ativo !== false).map(x => ({ p:x, d:deveMes(x.id, k) })).sort((a, b) => b.d.gasto - a.d.gasto)[0];
+    if (p && p.d.itens.length) return { pid:p.p.id, nome:p.p.nome, k }; }
+  return null;
+}
+function folhaAprovar(id) {
+  const c = D.cobs.find(x => x.id === id); if (!c) return;
+  L = { modo:'aprovar', id, img:'', texto:'', valor:c.valor, carregando:true, falhou:'' };
+  pintarAprovar();
+  zap('previa', { pessoa_id:c.pessoa_id, mes:c.mes }).then(r => { if (!L || L.id !== id) return; L.img = r.png; L.texto = r.texto; L.valor = r.valor; L.carregando = false; pintarAprovar(); })
+    .catch(e => { if (!L || L.id !== id) return; L.carregando = false; L.falhou = e.message; pintarAprovar(); });
+}
+function pintarAprovar() {
+  const c = D.cobs.find(x => x.id === L.id), p = pessoa(c.pessoa_id);
+  abrirFolha(cabFolha(`Cobrança de ${esc(p.nome)}`, `${mesLabel(c.mes)} · ${BRL(L.valor)}`) + `
+    ${L.carregando ? `<div class="vazio">${ic('clock')}Preparando a imagem…</div>` : L.falhou ? `<div class="vazio">Não deu para montar a prévia: ${esc(L.falhou)}</div>`
+      : `<img class="previa-img" src="data:image/png;base64,${L.img}" alt="Comprovante">
+         <div class="fld" style="margin-top:12px"><span class="l">Mensagem que vai junto</span><div class="legenda-previa">${esc(L.texto)}</div></div>`}
+    ${c.status === 'erro' && c.erro ? `<p class="dica-campo" style="margin-bottom:8px">Última tentativa: ${esc(c.erro)}</p>` : ''}
+    <p class="dica-campo" style="margin-bottom:12px">Vai para o WhatsApp ${esc(p.telefone || '(sem número)')}${waLigado() ? '' : '. Seu WhatsApp está desconectado: ela fica na fila e sai quando conectar'}.${p.cobrar_aprovado ? '' : ` Depois desta, as cobranças de ${esc(p.nome)} vão sozinhas.`}</p>
+    <div class="acoes"><button type="button" class="btn" data-a="cancelarCob" data-v="${c.id}">Não enviar</button>
+      <button type="button" class="btn pri" data-a="enviarCob" data-v="${c.id}" ${L.carregando ? 'disabled' : ''}>${ic('msg','sm')}Aprovar e enviar</button></div>`);
+}
+
 /* ---------------------------------------------------------------- cadastros */
 function folhaPessoa(id) {
   const p = id ? pessoa(id) : null;
-  L = { modo:'pessoa', id, nome:p ? p.nome : '', tel:p ? p.telefone || '' : '', reembolsa:p ? p.reembolsa !== false : true, eu:p ? p.eu : false };
+  L = { modo:'pessoa', id, nome:p ? p.nome : '', tel:p ? p.telefone || '' : '', reembolsa:p ? p.reembolsa !== false : true, eu:p ? p.eu : false, auto:p ? !!p.cobrar_auto : false, aprovado:p ? !!p.cobrar_aprovado : false };
   pintarPessoa();
 }
 function pintarPessoa() {
@@ -1069,7 +1154,9 @@ function pintarPessoa() {
   abrirFolha(cabFolha(L.id ? 'Editar pessoa' : 'Nova pessoa') + `
     <div class="fld"><label for="pNome">Nome</label><input id="pNome" class="txt" data-l="nome" value="${esc(L.nome)}"></div>
     ${L.eu ? '' : `<div class="fld"><label for="pTel">WhatsApp</label><input id="pTel" class="txt" inputmode="tel" placeholder="Ex.: 22999998888" data-l="tel" value="${esc(L.tel)}"></div>
-    <div class="grupo" style="margin-bottom:14px">${tog(L.reembolsa, 'pReemb', '', 'Me reembolsa', 'Ligado: o que ela gasta nos seus cartões vira "a receber". Desligado: conta como gasto seu.')}</div>`}
+    <div class="grupo" style="margin-bottom:14px">${tog(L.reembolsa, 'pReemb', '', 'Me reembolsa', 'Ligado: o que ela gasta nos seus cartões vira "a receber". Desligado: conta como gasto seu.')}
+      ${L.reembolsa ? tog(L.auto, 'pAuto', '', 'Cobrar automático pelo WhatsApp', !(L.tel || '').replace(/\D/g, '') ? 'Preencha o WhatsApp dela acima para ligar.'
+        : L.aprovado ? 'Vai sozinha todo mês, um dia depois do fechamento do cartão, às 9h.' : 'No 1º mês você vê e aprova no Início. Depois vai sozinha, um dia depois do fechamento do cartão, às 9h.') : ''}</div>`}
     <div class="acoes">${L.id && !L.eu ? `<button type="button" class="btn perigo" data-a="excluirPessoa" data-v="${L.id}">${ic('trash','sm')}${usos ? 'Esconder' : 'Excluir'}</button>` : `<button type="button" class="btn" data-a="fecharFolha">Cancelar</button>`}
       <button type="button" class="btn pri" data-a="salvarPessoa">Salvar</button></div>
     ${usos ? `<p class="dica-campo" style="margin-top:10px">Tem ${usos} lançamentos ligados a ela. "Esconder" tira da lista, mas mantém o histórico.</p>` : ''}`);
@@ -1185,6 +1272,17 @@ function toast(msg) { $('#toastTxt').textContent = msg; $('#toast').hidden = fal
 /* ================================================================ ações */
 const A = {
   ir: v => ir(v),
+  whats: () => folhaWhats(),
+  waAtualizar: () => tentar(async () => { const r = await zap('estado'); D.wa = Object.assign(D.wa || {}, { estado:r.estado, numero:r.numero }); pintarWhats(); render(); }),
+  waConectar: () => tentar(async () => { toast('Gerando o código…'); const r = await zap('conectar'); D.wa = Object.assign(D.wa || {}, { estado:r.estado }); L.qr = r.qr || ''; pintarWhats(); render(); if (r.estado === 'conectado') toast('Já estava conectado.'); }),
+  waTestar: () => tentar(async () => { await zap('testar'); toast('Teste enviado. Confira no seu WhatsApp.'); }),
+  waExemplo: () => { const e = exemploCob(); if (!e) return; tentar(async () => { toast('Montando o exemplo…'); await zap('testar', { pessoa_id:e.pid, mes:e.k }); toast(`Exemplo da cobrança de ${e.nome} (${mesNome(e.k)}) enviado só para você.`); }); },
+  waDesconectar: () => confirmar('Desconectar o WhatsApp?', 'As cobranças automáticas param até você conectar de novo.', 'Desconectar', () => tentar(async () => { await zap('desconectar'); D.wa = Object.assign(D.wa || {}, { estado:'desconectado', numero:null }); folhaWhats(); render(); }), true),
+  aprovarCob: v => folhaAprovar(v),
+  enviarCob: v => tentar(async () => { const r = await zap('enviar', { id:v }); await recarregarCobs(); const c = D.cobs.find(x => x.id === v);
+    if (c) { const p = pessoa(c.pessoa_id); if (r.status === 'enviada' && !p.cobrar_aprovado) p.cobrar_aprovado = true; }
+    fecharFolha(); render(); toast(r.status === 'enviada' ? 'Cobrança enviada.' : r.aviso || 'Aprovada.'); }),
+  cancelarCob: v => confirmar('Não enviar esta cobrança?', 'Ela sai da lista. Você ainda pode cobrar à mão em Pessoas.', 'Não enviar', () => tentar(async () => { await zap('cancelar', { id:v }); await recarregarCobs(); fecharFolha(); render(); toast('Não vai ser enviada.'); })),
   irMes: v => { U.mes = v; ir('inicio'); },
   maisMenu: () => folhaMais(),
   conta: () => folhaConta(),
@@ -1313,9 +1411,13 @@ const A = {
   cadastros: v => { U.cad = v; ir('cadastros'); },
   editarPessoa: v => folhaPessoa(v || null),
   pReemb: () => { L.reembolsa = !L.reembolsa; pintarPessoa(); },
+  pAuto: () => { if (!L.auto && !(L.tel || '').replace(/\D/g, '')) { toast('Preencha o WhatsApp dela primeiro.'); return; } L.auto = !L.auto; pintarPessoa(); },
   salvarPessoa: () => { if (!L.nome.trim()) { toast('Dê um nome.'); return; }
     const campos = { nome:L.nome.trim(), telefone:(L.tel || '').replace(/\D/g, '') || null, reembolsa:L.eu ? false : L.reembolsa };
-    tentar(async () => { const n = L.id ? await alterar('gf_pessoas', L.id, campos) : (await gravar('gf_pessoas', [Object.assign({ ordem:D.pessoas.length + 1 }, campos)]))[0]; trocarNaLista(D.pessoas, [n]); fecharFolha(); render(); toast('Salvo.'); }); },
+    campos.cobrar_auto = !L.eu && L.reembolsa && !!L.auto && !!campos.telefone;
+    const ligou = campos.cobrar_auto && !(L.id && pessoa(L.id).cobrar_auto);
+    tentar(async () => { const n = L.id ? await alterar('gf_pessoas', L.id, campos) : (await gravar('gf_pessoas', [Object.assign({ ordem:D.pessoas.length + 1 }, campos)]))[0]; trocarNaLista(D.pessoas, [n]); fecharFolha(); render();
+      toast(ligou && !waLigado() ? 'Salvo. Falta conectar o WhatsApp em Ajustes.' : 'Salvo.'); }); },
   excluirPessoa: v => { const usos = D.tx.filter(t => t.pessoa_id === v || t.de_pessoa_id === v).length;
     confirmar(usos ? 'Esconder pessoa?' : 'Excluir pessoa?', usos ? `Tem ${usos} lançamentos ligados. Ela sai das listas, mas o histórico continua.` : 'Não tem como desfazer.', usos ? 'Esconder' : 'Excluir', () => tentar(async () => {
       if (usos) { const n = await alterar('gf_pessoas', v, { ativo:false }); trocarNaLista(D.pessoas, [n]); } else { await apagar('gf_pessoas', [v]); D.pessoas = D.pessoas.filter(x => x.id !== v); }
@@ -1443,5 +1545,15 @@ A.salvarSenha = async () => { if ((L.valor || '').length < 6) { toast('A senha p
   const { error } = await sb.auth.updateUser({ password:L.valor }); if (error) { toast('Não deu: ' + error.message); return; } fecharFolha(); toast('Senha trocada.'); iniciar(); };
 try { const t = localStorage.getItem('gcaf-tema'); if (t) aplicarTema(t); } catch (e) {}
 if (!navigator.onLine) $('#offline').hidden = false;
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// versão nova: o celular confere ao abrir e ao voltar para o app; quando chega, recarrega sozinho (se não tiver janela aberta)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const tinha = !!navigator.serviceWorker.controller; let recarregou = false;
+  navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinha || recarregou) return; recarregou = true;
+    if ($('#ov').hidden) location.reload(); else toast('Chegou uma versão nova. Ela entra quando você fechar e abrir o app.');
+  });
+}
 iniciar();
