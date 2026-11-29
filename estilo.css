@@ -258,7 +258,7 @@ label.btn{cursor:pointer}
 
 /* logo nova, sem fundo (29/11) */
 .marca-img{height:22px;width:auto;display:block;flex:none}
-.logo-login{width:100%;max-width:300px;height:auto;margin:0 0 22px}
+.logo-login{width:100%;max-width:300px;height:auto;margin:0 auto 22px}
 .logo-p-claro{display:block}.logo-p-escuro{display:none}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .logo-p-claro{display:none} :root:not([data-theme="light"]) .logo-p-escuro{display:block} }
 :root[data-theme="dark"] .logo-p-claro{display:none} :root[data-theme="dark"] .logo-p-escuro{display:block}

@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.9-2026-11-29';
+const VERSAO = 'v1.10-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -389,7 +389,8 @@ function filtrarLista() {
   else if (U.f.quem === 'outros') l = l.filter(t => !minha(t));
   else if (U.f.quem !== 'todos') l = l.filter(t => t.pessoa_id === U.f.quem || t.de_pessoa_id === U.f.quem);
   if (q) l = l.filter(t => (t.descricao + ' ' + (t.bruto || '') + ' ' + categoria(t.categoria_id).nome + ' ' + t.valor.toFixed(2).replace('.', ',')).toLowerCase().includes(q));
-  return l.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
+  // mais recente primeiro: data do gasto e, no mesmo dia, o último lançado
+  return l.sort((a, b) => b.data.localeCompare(a.data) || (b.criado_em || '').localeCompare(a.criado_em || '') || b.valor - a.valor);
 }
 function pintarLista() {
   const el = $('#lista'); if (!el) return;
