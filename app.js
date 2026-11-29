@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v2.0-2026-11-29';
+const VERSAO = 'v2.1-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -1431,10 +1431,11 @@ const A = {
     numerar([n], ['valor']); trocarNaLista(D.tx, [n]); fecharFolha(); render(); toast(n.status === 'PAGO' ? 'Marcado como pago.' : 'Marcado como pendente.'); }),
   excluirTx: v => { const t = D.tx.find(x => x.id === v);
     confirmar('Excluir lançamento?', `${esc(t.descricao)} · ${BRL(t.valor)}. Não tem como desfazer.`, 'Excluir', () => tentar(async () => {
+      if (t.pluggy_tx_id) await pluggy('ignorar', { ids:[t.pluggy_tx_id] }); // não trazer do banco de novo
       await apagar('gf_lancamentos', [v]); D.tx = D.tx.filter(x => x.id !== v); fecharFolha(); render(); toast('Lançamento excluído.'); }), true); },
   excluirGrupo: v => { const t = D.tx.find(x => x.id === v), g = grupoDe(t), pagos = g.filter(x => x.status === 'PAGO').length;
     confirmar(`Excluir ${g.length} parcelas?`, `Apaga ${esc(t.descricao.replace(/\s*\(\d+\/\d+\)$/, ''))} por completo: ${g.length} parcelas, ${BRL(soma(g))}.${pagos ? ` ${pagos} já ${pagos === 1 ? 'está marcada' : 'estão marcadas'} como paga.` : ''} Não tem como desfazer.`,
-      'Excluir tudo', () => tentar(async () => { const ids = g.map(x => x.id); await apagar('gf_lancamentos', ids); D.tx = D.tx.filter(x => !ids.includes(x.id)); fecharFolha(); render(); toast(`${ids.length} parcelas excluídas.`); }), true); },
+      'Excluir tudo', () => tentar(async () => { const ids = g.map(x => x.id), doBanco = g.map(x => x.pluggy_tx_id).filter(Boolean); if (doBanco.length) await pluggy('ignorar', { ids:doBanco }); await apagar('gf_lancamentos', ids); D.tx = D.tx.filter(x => !ids.includes(x.id)); fecharFolha(); render(); toast(`${ids.length} parcelas excluídas.`); }), true); },
   lancar: v => folhaLancar(v),
   ltipo: v => { const de = L.tipo; L.tipo = v; if ((v === 'emprestei' || v === 'receber') && (!L.pessoa || pessoa(L.pessoa).eu)) L.pessoa = (D.pessoas.find(p => !p.eu && p.ativo !== false) || {}).id;
     if ((v === 'receita' || v === 'emprestei') && conta(L.conta).tipo === 'credito') L.conta = (ativos(D.contas).find(c => c.tipo !== 'credito') || {}).id || L.conta;
