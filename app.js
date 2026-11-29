@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.3-2026-11-29';
+const VERSAO = 'v1.4-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -268,6 +268,8 @@ VIEWS.inicio = () => {
     <button type="button" class="link" data-a="fecharMes">Fechar ${mesNome(ab)}</button></div>` : ''}
   ${k < ab && k === mkAdd(ab, -1) ? `<div class="faixa-mes">${ic('lock','sm')}<span>${cap(mesNome(k))} está fechado.</span><button type="button" class="link" data-a="reabrir" data-v="${k}">Reabrir</button></div>` : ''}
 
+  ${blocoFaturas(k)}
+
   <div class="sec"><div class="sec-t"><h2>Últimos gastos</h2><button type="button" class="link" data-a="ir" data-v="extrato">Ver extrato</button></div>
     <div class="grupo">${ultimos.map(linhaTx).join('') || vazio('Nenhum gasto neste mês ainda.', 'list')}</div></div>
 
@@ -527,6 +529,7 @@ VIEWS.contas = () => {
   <div class="cab"><div><h1>Cartões e contas</h1><p>Faturas e regras de cada um</p></div>
     <button type="button" class="btn fino" data-a="editarConta" data-v="">${ic('plus','sm')}Novo</button></div>
   ${mesbar()}
+  ${faturasMes(k).length > 1 ? `<div class="faixa-mes">${ic('card','sm')}<span>Total das faturas de ${mesNome(k)}: <b>${BRL(soma(faturasMes(k).map(f => ({ valor:f.tot }))))}</b></span></div>` : ''}
   ${cs.map(c => { const l = D.tx.filter(t => t.tipo === 'saida' && t.conta_id === c.id && t.mes === k), tot = soma(l);
     const porP = {}; l.forEach(t => { const n = nomePessoa(t.pessoa_id); porP[n] = (porP[n] || 0) + t.valor; });
     const dono = c.dono_pessoa_id && !pessoa(c.dono_pessoa_id).eu ? pessoa(c.dono_pessoa_id).nome : null;
@@ -619,8 +622,32 @@ VIEWS.cadastros = () => {
 };
 
 /* ================================================================ folhas */
-function abrirFolha(html) { $('#folha').innerHTML = `<div class="alca"></div>` + html; $('#ov').hidden = false; $('#folha').scrollTop = 0; }
-function fecharFolha() { $('#ov').hidden = true; $('#folha').innerHTML = ''; L = null; }
+function abrirFolha(html) {
+  // Mesma janela sendo redesenhada (tocou numa opção): mantém a posição da rolagem.
+  const f = $('#folha'), tit = (html.match(/<h2>([\s\S]*?)<\/h2>/) || [])[1] || '';
+  const mesma = !$('#ov').hidden && f.dataset.t === tit && f.innerHTML !== '';
+  const rol = mesma ? f.scrollTop : 0, lados = mesma ? [...f.querySelectorAll('.chips')].map(e => e.scrollLeft) : [];
+  f.innerHTML = `<div class="alca"></div>` + html; f.dataset.t = tit; $('#ov').hidden = false;
+  f.scrollTop = rol; if (mesma) f.querySelectorAll('.chips').forEach((e, i) => { if (lados[i]) e.scrollLeft = lados[i]; });
+}
+function fecharFolha() { $('#ov').hidden = true; $('#folha').innerHTML = ''; $('#folha').dataset.t = ''; L = null; }
+function faturasMes(k) {
+  return ativos(D.contas).filter(c => c.tipo === 'credito').map(c => {
+    const l = D.tx.filter(t => t.tipo === 'saida' && t.conta_id === c.id && t.mes === k);
+    const meu = soma(l.filter(t => !t.pessoa_id || pessoa(t.pessoa_id).eu));
+    return { c, l, tot:soma(l), meu, outros:r2(soma(l) - meu) };
+  });
+}
+function blocoFaturas(k) {
+  const fs = faturasMes(k); if (!fs.length) return '';
+  const total = soma(fs.map(f => ({ valor:f.tot })));
+  return `<div class="sec"><div class="sec-t"><h2>Faturas de ${mesNome(k)}</h2><button type="button" class="link" data-a="ir" data-v="contas">Cartões</button></div>
+    <div class="grupo">${fs.map(f => `<button type="button" class="cel" data-a="verConta" data-v="${f.c.id}">${selo(f.c, 38)}
+      <span class="meio"><b>${esc(f.c.nome)}${f.c.final ? ` <small style="display:inline;font-weight:500">•••• ${esc(f.c.final)}</small>` : ''}</b>
+      <small>${f.c.vence ? 'Vence dia ' + f.c.vence : f.c.fecha ? 'Fecha dia ' + f.c.fecha : 'Crédito'}${f.outros > 0.004 && f.meu > 0.004 ? ` · sua parte ${BRL(f.meu)}` : f.outros > 0.004 ? ' · de ' + esc([...new Set(f.l.filter(t => t.pessoa_id && !pessoa(t.pessoa_id).eu).map(t => pessoa(t.pessoa_id).nome))].join(', ')) : ''}</small></span>
+      <span class="fim"><span class="valor">${BRL(f.tot)}</span><small class="muted" style="font-size:12px">${f.l.length} ${f.l.length === 1 ? 'lançamento' : 'lançamentos'}</small></span></button>`).join('')}
+      ${fs.length > 1 ? `<div class="cel"><span class="meio"><b>Total dos cartões</b></span><span class="valor" style="font-size:17px">${BRL(total)}</span></div>` : ''}</div></div>`;
+}
 const cabFolha = (t, sub) => `<div class="f-cab"><div><h2>${t}</h2>${sub ? `<p>${sub}</p>` : ''}</div>
   <button type="button" class="ibtn" data-a="fecharFolha" aria-label="Fechar">${ic('x')}</button></div>`;
 function confirmar(titulo, texto, rotulo, acao, perigo) {
