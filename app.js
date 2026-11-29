@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v1.11-2026-11-29';
+const VERSAO = 'v2.0-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -100,17 +100,17 @@ async function lerTudo(tabela, ordem) {
 }
 const numerar = (l, campos) => l.forEach(x => campos.forEach(c => { if (x[c] != null) x[c] = +x[c]; }));
 async function carregar() {
-  const [cfg, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, wa] = await Promise.all([
+  const [cfg, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, wa, regras] = await Promise.all([
     sb.from('gf_config').select('*').maybeSingle(),
     lerTudo('gf_pessoas', 'ordem'), lerTudo('gf_categorias', 'ordem'), lerTudo('gf_contas', 'ordem'),
     lerTudo('gf_lancamentos', 'data'), lerTudo('gf_receber', 'criado_em'), lerTudo('gf_metas', 'criado_em'),
     lerTudo('gf_lembretes', 'vence'), lerTudo('gf_receitas_fixas', 'criado_em'),
-    lerTudo('gf_cobrancas', 'criado_em').catch(() => []), sb.from('gf_whatsapp').select('*').maybeSingle() ]);
+    lerTudo('gf_cobrancas', 'criado_em').catch(() => []), sb.from('gf_whatsapp').select('*').maybeSingle(), lerTudo('gf_regras_loja').catch(() => []) ]);
   if (cfg.error) throw cfg.error;
   numerar(tx, ['valor']); numerar(receber, ['valor','pago']); numerar(metas, ['alvo','guardado','mensal']);
   numerar(lembretes, ['valor']); numerar(contas, ['limite']); numerar(fixas, ['valor_esperado']);
   numerar(cobs, ['valor']);
-  D = { cfg:cfg.data, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, wa:(wa && wa.data) || { estado:'desconectado' } };
+  D = { cfg:cfg.data, pessoas, cats, contas, tx, receber, metas, lembretes, fixas, cobs, regras, wa:(wa && wa.data) || { estado:'desconectado' } };
   if (!D.cfg) {
     const { data, error } = await sb.from('gf_config').insert({ nome:null }).select().single();
     if (error) throw error; D.cfg = data;
@@ -151,6 +151,13 @@ async function tentar(fn) {
 }
 
 /* ================================================================ WhatsApp (servidor) */
+async function funcao(nome, acao, extra) {
+  const { data, error } = await sb.functions.invoke(nome, { body:Object.assign({ acao }, extra || {}) });
+  if (error) { let m = error.message; try { const j = await error.context.json(); m = j.erro || m; } catch (e) {} throw new Error(m); }
+  if (data && data.erro) throw new Error(data.erro);
+  return data || {};
+}
+const pluggy = (acao, extra) => funcao('gf-pluggy', acao, extra);
 async function zap(acao, extra) {
   const { data, error } = await sb.functions.invoke('gf-whatsapp', { body:Object.assign({ acao }, extra || {}) });
   if (error) { let m = error.message; try { const j = await error.context.json(); m = j.erro || m; } catch (e) {} throw new Error(m); }
@@ -403,12 +410,15 @@ VIEWS.extrato = () => {
   if (fl.quem.length > 10 && !pessoasUsadas.includes(fl.quem)) pessoasUsadas.push(fl.quem);
   const cred = ativos(D.contas).filter(c => c.tipo === 'credito').map(c => c.id);
   const chip = (on, a, v, txt) => `<button type="button" class="chip ${on ? 'on' : ''}" data-a="${a}" data-v="${v}">${txt}</button>`;
+  const nRev = D.tx.filter(t => t.revisar).length;
+  if (fl.tipo === 'revisar' && !nRev) fl.tipo = 'todos';
   return `
   <div class="cab"><div><h1>Extrato</h1><p>Tudo o que entrou e saiu</p></div></div>
   ${mesbar()}
   <label class="busca">${ic('search','sm')}<input id="q" type="search" placeholder="Buscar descrição ou valor" value="${esc(fl.q)}" aria-label="Buscar"></label>
-  <div class="chips rola">${[['todos','Todos'],['gastos','Gastos'],['receitas','Receitas'],['pendentes','A pagar'],['emprestimos','Empréstimos']]
+  <div class="chips rola">${[['todos','Todos'],['gastos','Gastos'],['receitas','Receitas'],['pendentes','A pagar'],['emprestimos','Empréstimos']].concat(nRev ? [['revisar', `Para revisar (${nRev})`]] : [])
     .map(([v, n]) => `<button type="button" class="chip ${fl.tipo === v ? 'on' : ''}" data-a="filtro" data-v="${v}">${n}</button>`).join('')}</div>
+  ${fl.tipo === 'revisar' ? `<div class="faixa-mes">${ic('link','sm')}<span>Lançamentos que vieram do banco e precisam de um olhar: categoria, de quem é ou se é seu mesmo. Todos os meses.</span><button type="button" class="link" data-a="revisarTodos">Marcar todos como revisados</button></div>` : ''}
   <div class="filtro-rot">Cartões e contas${fl.contas.length ? ` <small>· ${fl.contas.length} ${fl.contas.length === 1 ? 'escolhido' : 'escolhidos'}</small>` : ''}</div>
   <div class="chips rola">${chip(!fl.contas.length, 'filtroConta', '', 'Todos')}${cred.length > 1 && D.contas.some(c => c.tipo !== 'credito') ? chip(fl.contas.length === cred.length && cred.every(id => fl.contas.includes(id)), 'filtroConta', '*cred', 'Só cartões') : ''}${contasUsadas.map(id => chip(fl.contas.includes(id), 'filtroConta', id, selo(conta(id)) + esc(conta(id).nome))).join('')}</div>
   <div class="filtro-rot">De quem</div>
@@ -418,7 +428,7 @@ VIEWS.extrato = () => {
 };
 function filtrarLista() {
   const q = U.f.q.trim().toLowerCase(), f = U.f.tipo;
-  let l = D.tx.filter(t => t.mes === U.mes);
+  let l = f === 'revisar' ? D.tx.filter(t => t.revisar) : D.tx.filter(t => t.mes === U.mes);
   if (f === 'gastos') l = l.filter(ehGasto);
   if (f === 'receitas') l = l.filter(t => t.tipo === 'entrada');
   if (f === 'pendentes') l = l.filter(t => t.status === 'PENDENTE');
@@ -664,6 +674,8 @@ VIEWS.ajustes = () => `
       <button type="button" class="cel" data-a="cadastros" data-v="cats"><span class="ic">${ic('bag')}</span><span class="meio"><b>Categorias</b><small>${ativos(D.cats).length} categorias</small></span>${ic('right')}</button>
       <button type="button" class="cel" data-a="ir" data-v="contas"><span class="ic">${ic('card')}</span><span class="meio"><b>Cartões e contas</b><small>${ativos(D.contas).length} cadastrados · fechamento, vencimento e dono</small></span>${ic('right')}</button>
     </div></div>
+  <div class="sec"><div class="sec-t"><h2>Bancos</h2></div>
+    <div class="grupo"><button type="button" class="cel" data-a="bancos"><span class="ic">${ic('bank')}</span><span class="meio"><b>Lançamentos automáticos dos bancos</b><small>${D.contas.some(c => c.pluggy_account_id) ? D.contas.filter(c => c.pluggy_account_id).length + ' contas ligadas pelo Meu Pluggy' : 'Ligar as contas pelo Meu Pluggy'}</small></span>${ic('right')}</button></div></div>
   <div class="sec"><div class="sec-t"><h2>Avisos</h2></div>
     <div class="grupo"><button type="button" class="cel" data-a="notif"><span class="ic">${ic('clock')}</span><span class="meio"><b>Notificações no celular</b><small>Contas, faturas, cobranças, dia combinado e metas</small></span>${ic('right')}</button></div></div>
   <div class="sec"><div class="sec-t"><h2>Cobranças</h2></div>
@@ -902,6 +914,8 @@ function folhaTx(id) {
       <div class="cel"><span class="ic">${ic('calendar')}</span><span class="meio"><b>${mesLabel(t.mes)}</b><small>Mês da conta</small></span></div>
       <div class="cel"><span class="ic ${t.status === 'PAGO' ? 'ok' : 'warn'}">${ic(t.status === 'PAGO' ? 'check' : 'clock')}</span><span class="meio"><b>${t.status === 'PAGO' ? (t.tipo === 'entrada' ? 'Recebido' : 'Pago') : (t.tipo === 'entrada' ? 'A receber' : 'A pagar')}</b><small>${t.origem === 'importado' ? 'Veio do FATURA' : t.origem === 'banco' ? 'Veio do banco' : 'Lançado à mão'}</small></span></div>
     </div>
+    ${t.origem === 'banco' || t.pluggy_tx_id ? `<div class="grupo" style="margin-bottom:14px"><div class="cel"><span class="ic">${ic('link')}</span><span class="meio"><b>${t.origem === 'banco' ? 'Veio do banco' : 'Conferido com o banco'}</b><small class="wrap">${esc(t.bruto || '')}</small></span></div>
+      ${t.revisar ? `<button type="button" class="cel" data-a="revisado" data-v="${t.id}"><span class="ic ok">${ic('check')}</span><span class="meio"><b>Está certo</b><small>Tira da lista "Para revisar"</small></span></button>` : ''}</div>` : ''}
     <div class="grupo">
       <button type="button" class="cel" data-a="editarTx" data-v="${t.id}"><span class="ic">${ic('edit')}</span><span class="meio"><b>Editar</b>${multi ? '<small>Dá para aplicar em todas as parcelas</small>' : ''}</span>${ic('right')}</button>
       <button type="button" class="cel" data-a="pagoTx" data-v="${t.id}"><span class="ic">${ic('check')}</span><span class="meio"><b>Marcar como ${t.status === 'PAGO' ? (t.tipo === 'entrada' ? 'a receber' : 'a pagar') : (t.tipo === 'entrada' ? 'recebido' : 'pago')}</b></span></button>
@@ -943,7 +957,7 @@ async function salvarEdicao() {
   await tentar(async () => {
     const atualizados = [];
     for (const x of alvos) {
-      const campos = { valor:v, conta_id:L.conta };
+      const campos = { valor:v, conta_id:L.conta, revisar:false };
       const d = (L.desc || '').trim();
       if (d) campos.descricao = x.parcela_de > 1 && L.todas ? `${d} (${x.parcela_n}/${x.parcela_de})` : d;
       if (ent) campos.de_pessoa_id = L.de || null; else if (!t.emprestimo) { campos.pessoa_id = L.pessoa; campos.categoria_id = L.cat; }
@@ -951,8 +965,17 @@ async function salvarEdicao() {
       campos.data = x.id === t.id ? L.data : (L.todas ? diaNoMes(mkAdd(x.data.slice(0,7), deslocData), dia) : x.data);
       const n = await alterar('gf_lancamentos', x.id, campos); numerar([n], ['valor']); atualizados.push(n);
     }
-    trocarNaLista(D.tx, atualizados); fecharFolha(); render();
-    toast(alvos.length > 1 ? `${alvos.length} parcelas atualizadas.` : 'Lançamento atualizado.');
+    trocarNaLista(D.tx, atualizados);
+    // lançamento do banco: as próximas compras na mesma loja já vêm com essa categoria e pessoa
+    let aprendeu = '';
+    if (t.loja && !ent && !t.emprestimo && (L.cat !== t.categoria_id || L.pessoa !== t.pessoa_id)) {
+      const ja = (D.regras || []).find(r => r.loja.toLowerCase() === t.loja.toLowerCase());
+      const campos = { loja:t.loja, categoria_id:L.cat, pessoa_id:L.pessoa };
+      const { data:r } = ja ? await sb.from('gf_regras_loja').update(campos).eq('id', ja.id).select().single() : await sb.from('gf_regras_loja').insert(campos).select().single();
+      if (r) { D.regras = (D.regras || []).filter(x => x.id !== r.id).concat([r]); aprendeu = ` As próximas de ${t.loja} já vêm assim.`; }
+    }
+    fecharFolha(); render();
+    toast((alvos.length > 1 ? `${alvos.length} parcelas atualizadas.` : 'Lançamento atualizado.') + aprendeu);
   });
 }
 
@@ -1188,6 +1211,38 @@ function pintarAprovar() {
       <button type="button" class="btn pri" data-a="enviarCob" data-v="${c.id}" ${L.carregando ? 'disabled' : ''}>${ic('msg','sm')}Aprovar e enviar</button></div>`);
 }
 
+/* ---------------------------------------------------------------- bancos (Pluggy) */
+function folhaBancos() {
+  L = { modo:'bancos', itens:null, escolha:{}, erro:'', previa:null, ocupado:false };
+  pintarBancos();
+  pluggy('contas').then(r => { if (!L || L.modo !== 'bancos') return; L.itens = r.itens || [];
+    L.itens.forEach(i => i.contas.forEach(a => { L.escolha[a.id] = a.ligada || a.sugerida || ''; })); pintarBancos(); })
+    .catch(e => { if (L && L.modo === 'bancos') { L.erro = e.message; pintarBancos(); } });
+}
+function pintarBancos() {
+  const its = L.itens, nLig = its ? its.reduce((s, i) => s + i.contas.filter(a => a.ligada).length, 0) : 0;
+  const mudou = its && its.some(i => i.contas.some(a => (L.escolha[a.id] || '') !== (a.ligada || '')));
+  const dt = iso => iso ? new Date(iso).toLocaleDateString('pt-BR') : '';
+  const opcoes = a => ativos(D.contas).filter(c => (c.tipo === 'credito') === (a.tipo === 'credito')).map(c => [c.id, c.nome]).concat([['novo', 'Criar conta nova'], ['', 'Não importar']]);
+  abrirFolha(cabFolha('Bancos', 'Lançamentos automáticos pelo Meu Pluggy') + (L.erro ? `<div class="vazio">Não deu para falar com a Pluggy: ${esc(L.erro)}</div>` : !its ? `<div class="vazio">${ic('clock')}Buscando seus bancos…</div>` : `
+    ${its.map(i => `<div class="sec" style="margin-top:6px"><div class="sec-t"><h2>${esc(i.nome)}</h2><span class="etq ${i.status === 'UPDATED' ? '' : 'warn'}">${i.status === 'UPDATED' ? 'atualizado' : esc(i.status)}</span></div>
+      <p class="dica-campo" style="margin-bottom:6px">${i.atualizado ? 'Banco atualizou em ' + new Date(i.atualizado).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }) : ''}${i.consentimento ? ' · autorização até ' + dt(i.consentimento) : ''}${i.erro ? ' · ' + esc(i.erro) : ''}</p>
+      ${i.contas.length ? i.contas.map(a => `<div class="meta-card"><div class="meta-top"><div><b>${esc(a.nome)}</b><div class="dica-campo">${a.tipo === 'credito' ? 'Cartão' : 'Conta'} final ${esc(a.final)}${a.ligada ? ' · ligada' : a.sugerida ? ' · sugestão' : ''}</div></div></div>
+        <div class="chips rola">${opcoes(a).sort((x, y) => (y[0] === (L.escolha[a.id] || '')) - (x[0] === (L.escolha[a.id] || ''))).map(([v, n]) => `<button type="button" class="chip ${(L.escolha[a.id] || '') === v ? 'on' : ''}" data-a="bLigar" data-v="${a.id}|${v}">${v && v !== 'novo' ? selo(conta(v)) : ''}${esc(n)}</button>`).join('')}</div></div>`).join('')
+        : `<div class="grupo">${vazio('A Pluggy não mandou as contas deste banco agora. Tente de novo daqui a pouco.', 'bank')}</div>`}</div>`).join('')}
+    ${mudou ? `<div class="acoes"><button type="button" class="btn pri" style="flex:1" data-a="bSalvar">Salvar ligações</button></div>` : ''}
+    ${!mudou && nLig ? `<div class="acoes"><button type="button" class="btn" data-a="bPrevia">Ver prévia</button><button type="button" class="btn pri" data-a="bImportar">Importar agora</button></div>` : ''}
+    ${L.previa ? previaHtml(L.previa) : ''}
+    <p class="dica-campo" style="margin-top:12px">Como funciona: o que já está lançado no app e bate com o banco (mesmo valor e mês) só é ligado, sem repetir. O resto entra como lançamento do banco; o que o app não souber classificar fica em Extrato → Para revisar. Transferências entre suas contas, investimentos e pagamento de fatura não entram. O Meu Pluggy atualiza uma vez por dia; depois da primeira importação, o app busca sozinho.</p>
+    <div class="fld" style="margin-top:14px"><label for="bItem">Ligou outro banco no Meu Pluggy? Cole o código do item</label><div style="display:flex;gap:8px"><input id="bItem" class="txt" placeholder="ex.: c162c994-3efd-…" autocomplete="off"><button type="button" class="btn fino" data-a="bAdicionar">Adicionar</button></div></div>`));
+}
+function previaHtml(p) {
+  return `<div class="sec"><div class="sec-t"><h2>${p.importado ? 'Importado' : 'Prévia'}</h2></div><div class="grupo">
+    ${p.contas.map(c => `<div class="cel"><span class="meio"><b>${esc(c.conta)}</b><small class="wrap">${c.ligados} já estavam no app · ${c.novos} novos${c.revisar ? ' (' + c.revisar + ' para revisar)' : ''}${c.estornos ? ' · ' + c.estornos + ' estornos fora' : ''} · ${c.ignorados} não entram</small></span></div>`).join('')}
+    </div>${!p.importado && p.exemplos && p.exemplos.length ? `<div class="sec-t" style="margin-top:10px"><h2>Alguns dos novos</h2></div><div class="grupo">${p.exemplos.map(e => `<div class="cel"><span class="meio"><b>${esc(e.descricao)}</b><small>${esc(e.conta)} · ${dBR(e.data)} · conta de ${mesCurto(e.mes)}${e.revisar ? ' · para revisar' : ''}</small></span><span class="valor ${e.tipo === 'entrada' ? 'v-in' : ''}">${e.tipo === 'entrada' ? '+ ' : ''}${BRL(e.valor)}</span></div>`).join('')}</div>` : ''}
+    ${p.estornos && p.estornos.length ? `<p class="dica-campo" style="margin-top:8px">Estornos no cartão ainda não entram sozinhos: ${p.estornos.map(e => esc(e.descricao) + ' ' + BRL(e.valor)).join(', ')}.</p>` : ''}</div>`;
+}
+
 /* ---------------------------------------------------------------- cadastros */
 function folhaPessoa(id) {
   const p = id ? pessoa(id) : null;
@@ -1318,6 +1373,22 @@ function toast(msg) { $('#toastTxt').textContent = msg; $('#toast').hidden = fal
 const A = {
   ir: v => ir(v),
   whats: () => folhaWhats(),
+  bancos: () => folhaBancos(),
+  bLigar: v => { const [a, c] = v.split('|'); L.escolha[a] = c; L.previa = null; pintarBancos(); },
+  bSalvar: () => tentar(async () => {
+    for (const i of L.itens) for (const a of i.contas) { const e = L.escolha[a.id] || ''; if (e === (a.ligada || '')) continue;
+      const r = await pluggy('ligar', { account_id:a.id, conta_id:e && e !== 'novo' ? e : null, criar:e === 'novo' }); a.ligada = r.conta_id || null; L.escolha[a.id] = a.ligada || ''; }
+    await carregar(); pintarBancos(); render(); toast('Ligações salvas. Veja a prévia antes de importar.'); }),
+  bPrevia: () => tentar(async () => { toast('Montando a prévia… pode levar alguns segundos.'); L.previa = await pluggy('previa'); pintarBancos(); }),
+  bImportar: () => confirmar('Importar agora?', 'Os lançamentos que batem com o que você já lançou só são ligados. Os outros entram no app; o que precisar de um olhar fica em Extrato → Para revisar.', 'Importar',
+    () => tentar(async () => { toast('Importando… pode levar alguns segundos.'); const r = await pluggy('importar'); await carregar(); L = { modo:'bancos', itens:null, escolha:{}, previa:Object.assign(r, { importado:true }) };
+      folhaBancos(); L.previa = Object.assign(r, { importado:true }); render(); toast(`${r.novos} novos, ${r.ligados} ligados aos que você já tinha.`); })),
+  bAdicionar: () => tentar(async () => { const v = ($('#bItem') || {}).value || ''; await pluggy('adicionar_item', { item_id:v.trim() }); toast('Banco adicionado.'); folhaBancos(); }),
+  revisado: v => tentar(async () => { const n = await alterar('gf_lancamentos', v, { revisar:false }); numerar([n], ['valor']); trocarNaLista(D.tx, [n]); fecharFolha(); render(); toast('Revisado.'); }),
+  revisarTodos: () => { const ids = D.tx.filter(t => t.revisar).map(t => t.id);
+    confirmar(`Marcar ${ids.length} como revisados?`, 'Eles saem da lista "Para revisar" do jeito que estão.', 'Marcar', () => tentar(async () => {
+      for (let i = 0; i < ids.length; i += 200) { const l = await alterarVarios('gf_lancamentos', ids.slice(i, i + 200), { revisar:false }); numerar(l, ['valor']); trocarNaLista(D.tx, l); }
+      U.f.tipo = 'todos'; fecharFolha(); render(); toast('Pronto.'); })); },
   notif: () => folhaNotif(),
   pushLigar: () => tentar(async () => { await ligarPush(); L.estado = await estadoPush(); pintarNotif(); render(); toast('Notificações ligadas. Toque em "Enviar uma de teste".'); }),
   pushDesligar: () => tentar(async () => { await desligarPush(); L.estado = await estadoPush(); pintarNotif(); toast('Notificações desligadas neste celular.'); }),
