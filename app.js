@@ -2,7 +2,7 @@
 /* GCA Finance · app de finanças pessoais (fase 1: lançamentos à mão + tudo o que o FATURA fazia) */
 const SB_URL = 'https://rpsjirjhieefobowptas.supabase.co';
 const SB_KEY = 'sb_publishable_u1km4DDtlUqUq7gdRXiJyA_rBK7n5_8';
-const VERSAO = 'v2.2-2026-11-29';
+const VERSAO = 'v2.3-2026-11-29';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gcaf-sessao' } });
 
 /* ================================================================ utilidades */
@@ -196,7 +196,7 @@ async function desligarPush() {
   if (sub) { await zap('push_sair', { endpoint:sub.endpoint }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
 }
 const TIPOS_NOTIF = [['contas','Contas a pagar','Um dia antes e no dia do vencimento'],['faturas','Faturas dos cartões','No dia que fecha e 2 dias antes de vencer, com o total'],
-  ['cobrancas','Cobranças pelo WhatsApp','Quando uma cobrança fica pronta para aprovar e quando é enviada'],['receber','Dia combinado de receber','Empréstimos e valores a receber com data'],['metas','Metas','No dia do lembrete de guardar dinheiro']];
+  ['cobrancas','Cobranças pelo WhatsApp','Quando uma cobrança fica pronta para aprovar e quando é enviada'],['receber','Dia combinado de receber','Empréstimos e valores a receber com data'],['metas','Metas','No dia do lembrete de guardar dinheiro'],['bancos','Lançamentos dos bancos','Quando entra algo novo pelo banco, e quando algo precisa revisar']];
 const notifOn = t => !D.cfg.notif || D.cfg.notif[t] !== false;
 function folhaNotif() { L = { modo:'notif', estado:'...' }; pintarNotif(); estadoPush().then(e => { if (L && L.modo === 'notif') { L.estado = e; pintarNotif(); } }); }
 function pintarNotif() {
